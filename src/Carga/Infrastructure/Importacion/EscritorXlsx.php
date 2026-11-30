@@ -278,7 +278,7 @@ final class EscritorXlsx
             . $merge
             . '<printOptions horizontalCentered="1"/>'
             . '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
-            . '<pageSetup paperSize="1" orientation="portrait" fitToWidth="1" fitToHeight="0"/>'
+            . '<pageSetup paperSize="1" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
             . ($conLogo ? '<drawing r:id="rId1"/>' : '')
             . '</worksheet>';
     }
