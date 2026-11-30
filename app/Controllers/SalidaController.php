@@ -478,28 +478,40 @@ final class SalidaController extends BaseController
 
         $filas[] = ['TOTALES', '', '', '', (int) $totales['bultos'], round($totales['kilos'], 2), $totales['pies3'] > 0 ? round($totales['pies3'], 2) : '', round($totales['valor'], 2)];
 
-        // Datos del embarque, debajo de la tabla (la primera fila del Excel es el encabezado fijo).
-        $filas[] = [];
-        $datos = [
-            'DO' => $orden->etiquetaDo(),
-            'ADUANERO' => mb_strtoupper($titulo),
-            'FECHA' => ($embarque->fechaCargue ?? $orden->createdAt())->format('d/m/Y'),
-            'CONTENEDOR' => $embarque->contenedorFormateado() ?? '',
-            'SELLO' => $embarque->numeroSello ?? '',
-            'NAVIERA' => $embarque->navieraNombre ?? '',
-            'BARCO' => $embarque->nombreBarco ?? '',
-            'ETD' => $embarque->fechaSalidaEtd?->format('d/m/Y') ?? '',
-            'DESTINO FINAL' => mb_strtoupper($embarque->destinoFinal ?? ''),
+        // Encabezado igual al manifiesto impreso: logo, "ADUANERO (DO.238)" y los datos del embarque.
+        $meses = [1 => 'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+        $fecha = $embarque->fechaCargue ?? $orden->createdAt();
+        $unir = static fn (array $partes): string => implode('   ', array_filter($partes, static fn ($p) => $p !== null));
+        $lineas = [
+            [mb_strtoupper($titulo) . ' (' . (string) $orden->numeroDo() . ')', 'titulo'],
+            [$unir([
+                'FECHA: ' . $fecha->format('d') . ' DE ' . $meses[(int) $fecha->format('n')] . ' ' . $fecha->format('Y'),
+                $embarque->numeroContenedor ? 'CONTENEDOR: ' . $embarque->contenedorFormateado() : null,
+                $embarque->numeroSello ? 'SELLO: ' . $embarque->numeroSello : null,
+                $embarque->navieraNombre ? 'NAVIERA: ' . $embarque->navieraNombre : null,
+            ]), 'subtitulo'],
         ];
-
-        foreach ($datos as $campo => $valor) {
-            if ($valor !== '') {
-                $filas[] = [$campo, $valor];
-            }
+        $linea2 = $unir([
+            $embarque->nombreBarco ? 'BARCO: ' . $embarque->nombreBarco : null,
+            $embarque->fechaSalidaEtd ? 'ETD: ' . $embarque->fechaSalidaEtd->format('d/m/Y') : null,
+            $embarque->destinoFinal ? 'DESTINO FINAL: ' . mb_strtoupper($embarque->destinoFinal) : null,
+        ]);
+        if ($linea2 !== '') {
+            $lineas[] = [$linea2, 'subtitulo2'];
         }
 
         $contenido = $this->container()->get(EscritorXlsx::class)->generar([
-            'Manifiesto' => ['filas' => $filas, 'anchos' => [34, 20, 24, 22, 10, 12, 11, 14]],
+            'Manifiesto' => [
+                'filas' => $filas,
+                'anchos' => [30, 20, 24, 22, 10, 12, 11, 14],
+                'documento' => [
+                    'logo' => FCPATH . 'assets/images/logo.png',
+                    'logoAltoPx' => 80,
+                    'lineas' => $lineas,
+                    'totales' => true,
+                    'totalesUnir' => 4,
+                ],
+            ],
         ]);
         // "DO.261 / 2026" (+ aduanero) -> manifiesto-do-261-2026-alen.xlsx
         $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($orden->etiquetaDo() . ' ' . $titulo)), '-');
