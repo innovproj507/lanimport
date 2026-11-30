@@ -426,7 +426,37 @@ final class CargaController extends BaseController
             'aviso' => $this->tomarAviso(),
             'modal' => $this->tomarModal(),
             'error' => $error,
+            'volverA' => $this->volverDesdeCarga($carga->id()),
         ]);
+    }
+
+    /**
+     * A donde regresa la flecha de la carga: a la pantalla desde la que se abrio (la DO, Orden de
+     * Salida, Rastreo...), recordada por carga en la sesion para que no se pierda al editar, ver la
+     * recepcion o guardar algo en la propia carga. Sin pantalla conocida: Ingreso de Carga.
+     */
+    private function volverDesdeCarga(string $cargaId): string
+    {
+        $referer = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+        $partes = $referer !== '' ? parse_url($referer) : false;
+
+        $hostReferer = ($partes['host'] ?? '') . (isset($partes['port']) ? ':' . $partes['port'] : '');
+
+        if ($partes !== false && strcasecmp($hostReferer, (string) ($_SERVER['HTTP_HOST'] ?? '')) === 0) {
+            $ruta = (string) ($partes['path'] ?? '/');
+            // Sus propias pantallas (editar, recepcion de LPN, comprobante) no cuentan.
+            $propia = str_starts_with($ruta, '/cargas/' . $cargaId) || str_starts_with($ruta, '/lpns/') || $ruta === '/login';
+
+            if (!$propia && preg_match('#^/(salidas|cargas|tracking|reempaques|devoluciones|inventario|recepcion|traslados|reportes|clientes|dashboard)\b#', $ruta)) {
+                $destino = $ruta . (isset($partes['query']) ? '?' . $partes['query'] : '');
+                $recordados = array_slice((array) ($_SESSION['volver_carga'] ?? []), -30, null, true);
+                unset($recordados[$cargaId]);
+                $recordados[$cargaId] = $destino;
+                $_SESSION['volver_carga'] = $recordados;
+            }
+        }
+
+        return (string) ($_SESSION['volver_carga'][$cargaId] ?? '/cargas/ingreso');
     }
 
     /**

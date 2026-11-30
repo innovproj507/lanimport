@@ -14,7 +14,7 @@ use App\Libraries\Csrf;
 require_once __DIR__ . '/../partials/view_helpers.php';
 $pageTitle = 'Carga registrada';
 $pageSubtitle = 'Tracking: ' . $view->trackingNumero;
-$backHref = '/cargas/ingreso';
+$backHref = $volverA ?? '/cargas/ingreso';
 $headerActions = (puede_imprimir() ? header_button('/cargas/' . $view->cargaId . '/comprobante', 'printer', 'Imprimir comprobante', 'blue') : '')
     . header_button('/cargas/' . $view->cargaId . '/editar', 'pencil', 'Editar', 'amber');
 require __DIR__ . '/../partials/header.php';
