@@ -33,6 +33,7 @@ final class EnviarAvisoWhatsappApiHandler
 
     /**
      * @param self::INGRESO|self::DESPACHO $tipo
+     * @param bool $forzar envia aunque el aviso automatico este desactivado (boton manual en la carga)
      * @return Notificacion|null null si no aplica (API apagada, aviso desactivado o cliente sin telefono)
      */
     public function handle(
@@ -42,6 +43,7 @@ final class EnviarAvisoWhatsappApiHandler
         ?string $pais,
         string $clienteNombre,
         string $trackingNumero,
+        bool $forzar = false,
     ): ?Notificacion {
         try {
             if (!$this->whatsapp->disponible() || trim((string) $telefono) === '') {
@@ -51,7 +53,7 @@ final class EnviarAvisoWhatsappApiHandler
             $preferencias = $this->configuracion->preferenciasNotificacion();
             $activo = $tipo === self::DESPACHO ? $preferencias->notificarDespachoCarga : $preferencias->notificarIngresoCarga;
 
-            if (!$activo) {
+            if (!$forzar && !$activo) {
                 return null;
             }
 

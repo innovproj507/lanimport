@@ -111,6 +111,17 @@ final class WhatsappApiTest extends CIUnitTestCase
         $this->assertNull($this->handler($this->api(true), $repo, PreferenciasNotificacion::porDefecto())->handle($ingreso, 'c', '  ', null, 'Ana', 'T'));
     }
 
+    public function testElBotonManualEnviaAunqueElAvisoAutomaticoEsteDesactivado(): void
+    {
+        $repo = $this->createMock(NotificacionRepositoryInterface::class);
+        $repo->expects($this->once())->method('save');
+
+        $n = $this->handler($this->api(true), $repo, new PreferenciasNotificacion(false, false, true))
+            ->handle(EnviarAvisoWhatsappApiHandler::INGRESO, 'carga-1', '61225813', null, 'Ana', 'LAN-2026-000001', true);
+
+        $this->assertSame('enviado', $n?->estadoEnvio()->value);
+    }
+
     public function testTelefonoInvalidoQuedaRegistradoComoFallidoSinLlamarALaApi(): void
     {
         $api = $this->createMock(WhatsappApiInterface::class);

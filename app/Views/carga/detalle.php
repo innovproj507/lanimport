@@ -7,7 +7,7 @@ use App\Libraries\Csrf;
 /** @var \Courier\Carga\Domain\ValueObject\DatosEntrega|null $entrega */
 /** @var string|null $registradoPor */
 /** @var array<int, array{destinatario: string, canal: string, asunto: string, estado: string, error: ?string, fecha: string}> $correos */
-/** @var array{clienteId: string, telefono: ?string, telefonoValido: ?string, despachada: bool} $whatsapp */
+/** @var array{clienteId: string, telefono: ?string, telefonoValido: ?string, despachada: bool, api: bool} $whatsapp */
 /** @var array{tipo: string, texto: string}|null $aviso */
 /** @var array{titulo: string, texto: string}|null $modal alerta en ventana (p.ej. por que no se generaron los LPN) */
 /** @var array<int, array<string, mixed>> $devoluciones ordenes de devolucion al proveedor con esta carga (OrdenDevolucionRepositoryInterface::porCarga) */
@@ -339,10 +339,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 <?php if ($whatsapp['telefonoValido'] !== null): ?>
                     <?php foreach (['ingreso' => 'WhatsApp: ingreso', 'despacho' => 'WhatsApp: despacho'] as $tipoAviso => $textoBoton): ?>
                         <?php if ($tipoAviso === 'despacho' && !$whatsapp['despachada']) { continue; } ?>
-                        <form method="post" action="/cargas/<?= htmlspecialchars($view->cargaId) ?>/whatsapp/<?= $tipoAviso ?>" target="_blank"
-                              onsubmit="setTimeout(function () { location.reload(); }, 1500);">
+                        <?php // Con la API activa el aviso sale directo y la pagina se recarga sola; sin ella se abre wa.me en otra pestana. ?>
+                        <form method="post" action="/cargas/<?= htmlspecialchars($view->cargaId) ?>/whatsapp/<?= $tipoAviso ?>"
+                              <?= $whatsapp['api'] ? '' : 'target="_blank" onsubmit="setTimeout(function () { location.reload(); }, 1500);"' ?>>
                             <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Csrf::token()) ?>">
-                            <button type="submit" title="Abre WhatsApp con el mensaje listo para <?= htmlspecialchars($whatsapp['telefonoValido']) ?>"
+                            <button type="submit" title="<?= $whatsapp['api'] ? 'Envia el aviso por WhatsApp a ' : 'Abre WhatsApp con el mensaje listo para ' ?><?= htmlspecialchars($whatsapp['telefonoValido']) ?>"
                                     class="inline-flex items-center gap-2 bg-emerald-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-emerald-500 transition">
                                 <?= icon_small('chat') ?><span><?= $textoBoton ?></span>
                             </button>

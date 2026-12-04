@@ -29,9 +29,12 @@ use Courier\Carga\Domain\TipoEnvio;
 use Courier\Carga\Infrastructure\Persistence\PdoHistorialEstadoRepository;
 use Courier\Carga\Infrastructure\Storage\CargaDocumentoStorage;
 use Courier\Cliente\Application\ListarClientes\ListarClientesHandler;
+use Courier\Cliente\Domain\Cliente;
 use Courier\Cliente\Domain\ClienteRepositoryInterface;
 use Courier\Configuracion\Domain\ConfiguracionRepositoryInterface;
+use Courier\Notificacion\Application\EnviarAvisoWhatsappApi\EnviarAvisoWhatsappApiHandler;
 use Courier\Notificacion\Application\NotificarIngresoCarga\NotificarIngresoCargaHandler;
+use Courier\Notificacion\Domain\WhatsappApiInterface;
 use Courier\Notificacion\Application\PrepararAvisoWhatsapp\PrepararAvisoWhatsappCommand;
 use Courier\Notificacion\Application\PrepararAvisoWhatsapp\PrepararAvisoWhatsappHandler;
 use Courier\Notificacion\Domain\NotificacionRepositoryInterface;
@@ -542,6 +545,11 @@ final class CargaController extends BaseController
             return 'Carga no encontrada.';
         }
 
+        // Con la API de WhatsApp activa el aviso sale directo (sin abrir WhatsApp); si no, se abre wa.me.
+        if ($this->container()->get(WhatsappApiInterface::class)->disponible()) {
+            return $this->enviarWhatsappPorApi($carga, $cliente, $tipo);
+        }
+
         if ($tipo === PrepararAvisoWhatsappCommand::DESPACHO) {
             $salida = $this->container()->get(SalidaOrdenRepositoryInterface::class)->ultimaConfirmadaConCarga($carga->id());
 
@@ -576,7 +584,35 @@ final class CargaController extends BaseController
         return redirect()->to($aviso['url']);
     }
 
-    /** @return array{clienteId: string, telefono: ?string, telefonoValido: ?string, despachada: bool} */
+    /** Envia el aviso por la API oficial de WhatsApp y vuelve al detalle con el resultado. */
+    private function enviarWhatsappPorApi(Carga $carga, Cliente $cliente, string $tipo): RedirectResponse|string
+    {
+        $despacho = $tipo === PrepararAvisoWhatsappCommand::DESPACHO;
+
+        if ($despacho && $this->container()->get(SalidaOrdenRepositoryInterface::class)->ultimaConfirmadaConCarga($carga->id()) === null) {
+            return $this->renderDetalle($carga->id(), 'Esta carga aun no ha salido en una salida confirmada.');
+        }
+
+        $notificacion = $this->container()->get(EnviarAvisoWhatsappApiHandler::class)->handle(
+            $despacho ? EnviarAvisoWhatsappApiHandler::DESPACHO : EnviarAvisoWhatsappApiHandler::INGRESO,
+            $carga->id(),
+            $cliente->telefono(),
+            $cliente->pais(),
+            $cliente->nombreCompleto(),
+            (string) $carga->trackingNumero(),
+            true,
+        );
+
+        $_SESSION['carga_aviso'] = match (true) {
+            $notificacion === null => ['tipo' => 'error', 'texto' => 'No se pudo enviar el aviso por WhatsApp. Revise el telefono del cliente.'],
+            $notificacion->estadoEnvio()->value === 'fallido' => ['tipo' => 'error', 'texto' => 'No se pudo enviar el WhatsApp a ' . $notificacion->destinatarioEmail() . ': ' . $notificacion->errorMensaje()],
+            default => ['tipo' => 'ok', 'texto' => 'Se envio el aviso por WhatsApp a ' . $notificacion->destinatarioEmail() . '.'],
+        };
+
+        return redirect()->to('/cargas/' . $carga->id());
+    }
+
+    /** @return array{clienteId: string, telefono: ?string, telefonoValido: ?string, despachada: bool, api: bool} */
     private function datosWhatsapp(Carga $carga): array
     {
         $cliente = $this->container()->get(ClienteRepositoryInterface::class)->findById($carga->clienteId());
@@ -587,6 +623,7 @@ final class CargaController extends BaseController
             'telefono' => $cliente?->telefono(),
             'telefonoValido' => $telefono?->legible(),
             'despachada' => $this->container()->get(SalidaOrdenRepositoryInterface::class)->ultimaConfirmadaConCarga($carga->id()) !== null,
+            'api' => $this->container()->get(WhatsappApiInterface::class)->disponible(),
         ];
     }
 
