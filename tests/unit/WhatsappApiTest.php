@@ -1,0 +1,181 @@
+<?php
+
+declare(strict_types=1);
+
+use CodeIgniter\Test\CIUnitTestCase;
+use Courier\Configuracion\Domain\ConfiguracionRepositoryInterface;
+use Courier\Configuracion\Domain\PreferenciasNotificacion;
+use Courier\Notificacion\Application\EnviarAvisoWhatsappApi\EnviarAvisoWhatsappApiHandler;
+use Courier\Notificacion\Application\ProcesarWebhookWhatsapp\ProcesarWebhookWhatsappHandler;
+use Courier\Notificacion\Domain\FirmaWebhookWhatsapp;
+use Courier\Notificacion\Domain\Notificacion;
+use Courier\Notificacion\Domain\NotificacionRepositoryInterface;
+use Courier\Notificacion\Domain\WhatsappApiInterface;
+
+/**
+ * @internal
+ */
+final class WhatsappApiTest extends CIUnitTestCase
+{
+    // --- Firma del webhook ---
+
+    public function testFirmaValidaAceptaLaFirmaCorrecta(): void
+    {
+        $cuerpo = '{"entry":[]}';
+        $firma = 'sha256=' . hash_hmac('sha256', $cuerpo, 'secreto');
+
+        $this->assertTrue(FirmaWebhookWhatsapp::valida($cuerpo, $firma, 'secreto'));
+    }
+
+    public function testFirmaInvalidaSeRechaza(): void
+    {
+        $this->assertFalse(FirmaWebhookWhatsapp::valida('{"a":1}', 'sha256=' . str_repeat('0', 64), 'secreto'));
+        $this->assertFalse(FirmaWebhookWhatsapp::valida('{"a":1}', '', 'secreto'));
+    }
+
+    public function testSinSecretoNuncaValida(): void
+    {
+        $cuerpo = '{"a":1}';
+
+        $this->assertFalse(FirmaWebhookWhatsapp::valida($cuerpo, 'sha256=' . hash_hmac('sha256', $cuerpo, ''), ''));
+    }
+
+    // --- Aviso por la API ---
+
+    private function handler(
+        WhatsappApiInterface $api,
+        NotificacionRepositoryInterface $repo,
+        PreferenciasNotificacion $preferencias,
+    ): EnviarAvisoWhatsappApiHandler {
+        $config = $this->createMock(ConfiguracionRepositoryInterface::class);
+        $config->method('preferenciasNotificacion')->willReturn($preferencias);
+
+        return new EnviarAvisoWhatsappApiHandler($api, $repo, $config);
+    }
+
+    private function api(bool $disponible, array $resultado = ['ok' => true, 'wamid' => 'wamid.X', 'error' => null]): WhatsappApiInterface
+    {
+        $api = $this->createMock(WhatsappApiInterface::class);
+        $api->method('disponible')->willReturn($disponible);
+        $api->method('enviarPlantilla')->willReturn($resultado);
+
+        return $api;
+    }
+
+    public function testEnviaLaPlantillaConElTelefonoNormalizadoYGuardaElWamid(): void
+    {
+        $api = $this->createMock(WhatsappApiInterface::class);
+        $api->method('disponible')->willReturn(true);
+        $api->expects($this->once())->method('enviarPlantilla')
+            ->with('50761225813', 'carga_estado', ['Ana Perez', 'LAN-2026-000001', 'Ingreso a bodega'])
+            ->willReturn(['ok' => true, 'wamid' => 'wamid.ABC', 'error' => null]);
+
+        $guardada = null;
+        $repo = $this->createMock(NotificacionRepositoryInterface::class);
+        $repo->expects($this->once())->method('save')->willReturnCallback(function (Notificacion $n) use (&$guardada): void {
+            $guardada = $n;
+        });
+
+        $resultado = $this->handler($api, $repo, PreferenciasNotificacion::porDefecto())
+            ->handle(EnviarAvisoWhatsappApiHandler::INGRESO, 'carga-1', '6122-5813', null, 'Ana Perez', 'LAN-2026-000001');
+
+        $this->assertSame($guardada, $resultado);
+        $this->assertSame('whatsapp', $guardada->canal());
+        $this->assertSame('enviado', $guardada->estadoEnvio()->value);
+        $this->assertSame('wamid.ABC', $guardada->wamid());
+    }
+
+    public function testSiMetaRechazaQuedaFallidoConElMotivo(): void
+    {
+        $repo = $this->createMock(NotificacionRepositoryInterface::class);
+        $repo->expects($this->once())->method('save');
+
+        $n = $this->handler($this->api(true, ['ok' => false, 'wamid' => null, 'error' => 'Template not approved (codigo 132001)']), $repo, PreferenciasNotificacion::porDefecto())
+            ->handle(EnviarAvisoWhatsappApiHandler::DESPACHO, 'carga-1', '+507 6122 5813', null, 'Ana', 'LAN-2026-000001');
+
+        $this->assertSame('fallido', $n->estadoEnvio()->value);
+        $this->assertStringContainsString('Template not approved', (string) $n->errorMensaje());
+        $this->assertNull($n->wamid());
+    }
+
+    public function testNoHaceNadaConLaApiApagadaElAvisoDesactivadoOSinTelefono(): void
+    {
+        $repo = $this->createMock(NotificacionRepositoryInterface::class);
+        $repo->expects($this->never())->method('save');
+
+        $ingreso = EnviarAvisoWhatsappApiHandler::INGRESO;
+
+        $this->assertNull($this->handler($this->api(false), $repo, PreferenciasNotificacion::porDefecto())->handle($ingreso, 'c', '61225813', null, 'Ana', 'T'));
+        $this->assertNull($this->handler($this->api(true), $repo, new PreferenciasNotificacion(false, true, true))->handle($ingreso, 'c', '61225813', null, 'Ana', 'T'));
+        $this->assertNull($this->handler($this->api(true), $repo, new PreferenciasNotificacion(true, false, true))->handle(EnviarAvisoWhatsappApiHandler::DESPACHO, 'c', '61225813', null, 'Ana', 'T'));
+        $this->assertNull($this->handler($this->api(true), $repo, PreferenciasNotificacion::porDefecto())->handle($ingreso, 'c', '  ', null, 'Ana', 'T'));
+    }
+
+    public function testTelefonoInvalidoQuedaRegistradoComoFallidoSinLlamarALaApi(): void
+    {
+        $api = $this->createMock(WhatsappApiInterface::class);
+        $api->method('disponible')->willReturn(true);
+        $api->expects($this->never())->method('enviarPlantilla');
+
+        $repo = $this->createMock(NotificacionRepositoryInterface::class);
+        $repo->expects($this->once())->method('save');
+
+        $n = $this->handler($api, $repo, PreferenciasNotificacion::porDefecto())
+            ->handle(EnviarAvisoWhatsappApiHandler::INGRESO, 'carga-1', '123', null, 'Ana', 'T');
+
+        $this->assertSame('fallido', $n->estadoEnvio()->value);
+    }
+
+    public function testUnErrorInesperadoNuncaSePropaga(): void
+    {
+        $api = $this->createMock(WhatsappApiInterface::class);
+        $api->method('disponible')->willThrowException(new RuntimeException('boom'));
+
+        $repo = $this->createMock(NotificacionRepositoryInterface::class);
+
+        $this->assertNull(
+            $this->handler($api, $repo, PreferenciasNotificacion::porDefecto())
+                ->handle(EnviarAvisoWhatsappApiHandler::INGRESO, 'c', '61225813', null, 'Ana', 'T'),
+        );
+    }
+
+    // --- Webhook de estados ---
+
+    public function testElWebhookRegistraCadaEstadoDeEntrega(): void
+    {
+        $llamadas = [];
+        $repo = $this->createMock(NotificacionRepositoryInterface::class);
+        $repo->method('registrarEstadoEntrega')->willReturnCallback(function (string $wamid, string $estado, ?string $error) use (&$llamadas): bool {
+            $llamadas[] = [$wamid, $estado, $error];
+
+            return $wamid !== 'desconocido';
+        });
+
+        $payload = ['entry' => [['changes' => [['value' => ['statuses' => [
+            ['id' => 'wamid.1', 'status' => 'delivered'],
+            ['id' => 'wamid.2', 'status' => 'failed', 'errors' => [['title' => 'Numero sin WhatsApp']]],
+            ['id' => 'desconocido', 'status' => 'read'],
+        ]]]]]]];
+
+        $aplicados = (new ProcesarWebhookWhatsappHandler($repo))->handle($payload);
+
+        $this->assertSame(2, $aplicados);
+        $this->assertSame([
+            ['wamid.1', 'delivered', null],
+            ['wamid.2', 'failed', 'Numero sin WhatsApp'],
+            ['desconocido', 'read', null],
+        ], $llamadas);
+    }
+
+    public function testElWebhookIgnoraMensajesEntrantesYCuerposRaros(): void
+    {
+        $repo = $this->createMock(NotificacionRepositoryInterface::class);
+        $repo->expects($this->never())->method('registrarEstadoEntrega');
+
+        $handler = new ProcesarWebhookWhatsappHandler($repo);
+
+        $this->assertSame(0, $handler->handle(['entry' => [['changes' => [['value' => ['messages' => [['from' => '507', 'text' => ['body' => 'hola']]]]]]]]]));
+        $this->assertSame(0, $handler->handle([]));
+        $this->assertSame(0, $handler->handle(['entry' => 'x']));
+    }
+}

@@ -103,6 +103,10 @@ use Courier\Carga\Infrastructure\Persistence\PdoConteoBultosCarga;
 use Courier\Carga\Domain\ClienteBultosCargaInterface;
 use Courier\Carga\Domain\ImagenesEtiquetasCargaInterface;
 use Courier\Carga\Infrastructure\Persistence\PdoClienteBultosCarga;
+use Courier\Notificacion\Application\EnviarAvisoWhatsappApi\EnviarAvisoWhatsappApiHandler;
+use Courier\Notificacion\Application\ProcesarWebhookWhatsapp\ProcesarWebhookWhatsappHandler;
+use Courier\Notificacion\Domain\WhatsappApiInterface;
+use Courier\Notificacion\Infrastructure\WhatsApp\WhatsappCloudApi;
 use Courier\Notificacion\Application\NotificarDespachoCarga\NotificarDespachoCargaHandler;
 use Courier\Notificacion\Application\PrepararAvisoWhatsapp\PrepararAvisoWhatsappHandler;
 use Courier\Lpn\Application\EliminarLpnsDeCarga\EliminarLpnsDeCargaHandler;
@@ -580,6 +584,17 @@ $container->set(NotificarDespachoCargaHandler::class, fn (Container $c) => new N
     $c->get(ConfiguracionRepositoryInterface::class),
 ));
 
+// WhatsApp por la API oficial (Cloud API): avisos de ingreso/despacho y webhook de estados de entrega.
+$container->set(WhatsappApiInterface::class, fn () => new WhatsappCloudApi());
+$container->set(EnviarAvisoWhatsappApiHandler::class, fn (Container $c) => new EnviarAvisoWhatsappApiHandler(
+    $c->get(WhatsappApiInterface::class),
+    $c->get(NotificacionRepositoryInterface::class),
+    $c->get(ConfiguracionRepositoryInterface::class),
+));
+$container->set(ProcesarWebhookWhatsappHandler::class, fn (Container $c) => new ProcesarWebhookWhatsappHandler(
+    $c->get(NotificacionRepositoryInterface::class),
+));
+
 $container->set(NotificarDevolucionProveedorHandler::class, fn (Container $c) => new NotificarDevolucionProveedorHandler(
     $c->get(EmailServiceInterface::class),
     $c->get(NotificacionRepositoryInterface::class),
@@ -619,6 +634,7 @@ $container->set(SincronizarEstadoCargaHandler::class, fn (Container $c) => new S
     $c->get(NotificarDespachoCargaHandler::class),
     $c->get(UnitOfWork::class),
     $c->get(ImagenesEtiquetasCargaInterface::class),
+    $c->get(EnviarAvisoWhatsappApiHandler::class),
 ));
 $container->set(ImagenesEtiquetasCargaInterface::class, fn (Container $c) => new LiberarImagenesEtiquetasCarga(
     $c->get(LpnRepositoryInterface::class),
@@ -634,6 +650,7 @@ $container->set(RegistrarCargaHandler::class, fn (Container $c) => new Registrar
     $c->get(ClienteRepositoryInterface::class),
     $c->get(NotificarIngresoCargaHandler::class),
     $c->get(UnitOfWork::class),
+    $c->get(EnviarAvisoWhatsappApiHandler::class),
 ));
 
 $container->set(ActualizarEstadoCargaHandler::class, fn (Container $c) => new ActualizarEstadoCargaHandler(

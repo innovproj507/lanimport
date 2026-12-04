@@ -16,6 +16,10 @@ $routes->post('/forgot-password', 'AuthController::forgotPassword');
 $routes->get('/reset-password/(:segment)', 'AuthController::showResetPasswordForm/$1');
 $routes->post('/reset-password/(:segment)', 'AuthController::resetPassword/$1');
 
+// Webhook de la API de WhatsApp (Meta): publico, sin sesion; se autentica con token (GET) y firma HMAC (POST).
+$routes->get('webhook/whatsapp', 'WhatsappWebhookController::verificar');
+$routes->post('webhook/whatsapp', 'WhatsappWebhookController::recibir');
+
 // Requieren sesion activa (DashboardController manda al rol bodega a /cargas/ingreso)
 $routes->get('/dashboard', 'DashboardController::index', ['filter' => 'auth']);
 

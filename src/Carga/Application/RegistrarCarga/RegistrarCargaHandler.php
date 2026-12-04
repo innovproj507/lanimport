@@ -21,6 +21,7 @@ use Courier\Carga\Domain\ValueObject\LineaCarga;
 use Courier\Carga\Infrastructure\Persistence\PdoEtiquetaRepository;
 use Courier\Carga\Infrastructure\Persistence\PdoHistorialEstadoRepository;
 use Courier\Cliente\Domain\ClienteRepositoryInterface;
+use Courier\Notificacion\Application\EnviarAvisoWhatsappApi\EnviarAvisoWhatsappApiHandler;
 use Courier\Notificacion\Application\NotificarIngresoCarga\NotificarIngresoCargaHandler;
 use Courier\Notificacion\Domain\Notificacion;
 use Courier\Shared\Application\CommandHandlerInterface;
@@ -40,6 +41,7 @@ final class RegistrarCargaHandler implements CommandHandlerInterface
         private readonly ClienteRepositoryInterface $clientes,
         private readonly NotificarIngresoCargaHandler $notificarIngreso,
         private readonly UnitOfWork $unitOfWork,
+        private readonly ?EnviarAvisoWhatsappApiHandler $avisoWhatsapp = null,
     ) {
     }
 
@@ -152,7 +154,7 @@ final class RegistrarCargaHandler implements CommandHandlerInterface
             return null;
         }
 
-        return $this->notificarIngreso->handle(
+        $notificacion = $this->notificarIngreso->handle(
             $carga->id(),
             (string) $cliente->email(),
             $cliente->nombreCompleto(),
@@ -162,5 +164,17 @@ final class RegistrarCargaHandler implements CommandHandlerInterface
             $carga->proveedor(),
             array_sum(array_map(static fn ($linea) => $linea->cantidad(), $carga->lineas())),
         );
+
+        // Aviso por la API de WhatsApp (solo si esta activada en .env); nunca interrumpe el registro.
+        $this->avisoWhatsapp?->handle(
+            EnviarAvisoWhatsappApiHandler::INGRESO,
+            $carga->id(),
+            $cliente->telefono(),
+            $cliente->pais(),
+            $cliente->nombreCompleto(),
+            (string) $carga->trackingNumero(),
+        );
+
+        return $notificacion;
     }
 }

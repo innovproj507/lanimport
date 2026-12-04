@@ -19,6 +19,7 @@ final class Notificacion
         private EstadoEnvio $estadoEnvio,
         private ?string $errorMensaje,
         private readonly DateTimeImmutable $createdAt,
+        private ?string $wamid = null,
     ) {
     }
 
@@ -51,7 +52,18 @@ final class Notificacion
     public function marcarFallido(string $mensaje): void
     {
         $this->estadoEnvio = EstadoEnvio::FALLIDO;
-        $this->errorMensaje = $mensaje;
+        $this->errorMensaje = mb_substr($mensaje, 0, 250);
+    }
+
+    /** Id del mensaje en Meta (API de WhatsApp): con el llegan despues los estados de entrega. */
+    public function asignarWamid(string $wamid): void
+    {
+        $this->wamid = $wamid;
+    }
+
+    public function wamid(): ?string
+    {
+        return $this->wamid;
     }
 
     public function id(): string

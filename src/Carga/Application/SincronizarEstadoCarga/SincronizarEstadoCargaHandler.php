@@ -10,6 +10,7 @@ use Courier\Carga\Domain\ConteoBultosCargaInterface;
 use Courier\Carga\Domain\ImagenesEtiquetasCargaInterface;
 use Courier\Carga\Infrastructure\Persistence\PdoHistorialEstadoRepository;
 use Courier\Cliente\Domain\ClienteRepositoryInterface;
+use Courier\Notificacion\Application\EnviarAvisoWhatsappApi\EnviarAvisoWhatsappApiHandler;
 use Courier\Notificacion\Application\NotificarDespachoCarga\NotificarDespachoCargaHandler;
 use Courier\Shared\Application\CommandHandlerInterface;
 use Courier\Shared\Application\CommandInterface;
@@ -30,6 +31,7 @@ final class SincronizarEstadoCargaHandler implements CommandHandlerInterface
         private readonly NotificarDespachoCargaHandler $notificarDespacho,
         private readonly UnitOfWork $unitOfWork,
         private readonly ImagenesEtiquetasCargaInterface $imagenesEtiquetas,
+        private readonly ?EnviarAvisoWhatsappApiHandler $avisoWhatsapp = null,
     ) {
     }
 
@@ -79,6 +81,16 @@ final class SincronizarEstadoCargaHandler implements CommandHandlerInterface
                     (string) $carga->trackingNumero(),
                     $c['total'],
                     $command->datosEmbarque,
+                );
+
+                // Aviso por la API de WhatsApp (solo si esta activada en .env); nunca interrumpe la salida.
+                $this->avisoWhatsapp?->handle(
+                    EnviarAvisoWhatsappApiHandler::DESPACHO,
+                    $carga->id(),
+                    $cliente->telefono(),
+                    $cliente->pais(),
+                    $cliente->nombreCompleto(),
+                    (string) $carga->trackingNumero(),
                 );
             }
         }
