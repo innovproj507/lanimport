@@ -11,6 +11,9 @@ use Courier\Notificacion\Domain\FirmaWebhookWhatsapp;
 use Courier\Notificacion\Domain\Notificacion;
 use Courier\Notificacion\Domain\NotificacionRepositoryInterface;
 use Courier\Notificacion\Domain\WhatsappApiInterface;
+use Courier\Notificacion\Domain\WhatsappMensajeRepositoryInterface;
+use Courier\Notificacion\Application\ResponderWhatsapp\ResponderWhatsappHandler;
+use Courier\Shared\Domain\Exception\ValidationException;
 
 /**
  * @internal
@@ -188,5 +191,108 @@ final class WhatsappApiTest extends CIUnitTestCase
         $this->assertSame(0, $handler->handle(['entry' => [['changes' => [['value' => ['messages' => [['from' => '507', 'text' => ['body' => 'hola']]]]]]]]]));
         $this->assertSame(0, $handler->handle([]));
         $this->assertSame(0, $handler->handle(['entry' => 'x']));
+    }
+
+    // --- Bandeja: mensajes de clientes ---
+
+    public function testElWebhookGuardaLosMensajesDeLosClientes(): void
+    {
+        $guardados = [];
+        $mensajes = $this->createMock(WhatsappMensajeRepositoryInterface::class);
+        $mensajes->method('guardarEntrante')->willReturnCallback(function (string $tel, ?string $perfil, string $tipo, ?string $texto, string $wamid) use (&$guardados): bool {
+            $guardados[] = [$tel, $perfil, $tipo, $texto, $wamid];
+
+            return true;
+        });
+
+        $payload = ['entry' => [['changes' => [['value' => [
+            'contacts' => [['wa_id' => '50766303262', 'profile' => ['name' => 'Ana']]],
+            'messages' => [
+                ['from' => '50766303262', 'id' => 'wamid.A', 'timestamp' => '1767600000', 'type' => 'text', 'text' => ['body' => 'Recibido, gracias']],
+                ['from' => '50766303262', 'id' => 'wamid.B', 'timestamp' => '1767600010', 'type' => 'image', 'image' => ['caption' => 'foto']],
+                ['from' => '50766303262', 'id' => 'wamid.C', 'timestamp' => '1767600020', 'type' => 'audio', 'audio' => ['id' => 'x']],
+                ['from' => '', 'id' => 'wamid.D', 'type' => 'text', 'text' => ['body' => 'sin telefono']],
+            ],
+        ]]]]]];
+
+        $handler = new ProcesarWebhookWhatsappHandler($this->createMock(NotificacionRepositoryInterface::class), $mensajes);
+        $handler->handle($payload);
+
+        $this->assertSame(3, $handler->entrantesGuardados);
+        $this->assertSame(['50766303262', 'Ana', 'text', 'Recibido, gracias', 'wamid.A'], $guardados[0]);
+        $this->assertSame('foto', $guardados[1][3]);
+        $this->assertNull($guardados[2][3]);
+    }
+
+    public function testElEstadoDeUnaRespuestaDelEquipoSeRegistraEnLaBandeja(): void
+    {
+        $notificaciones = $this->createMock(NotificacionRepositoryInterface::class);
+        $notificaciones->method('registrarEstadoEntrega')->willReturn(false);
+
+        $mensajes = $this->createMock(WhatsappMensajeRepositoryInterface::class);
+        $mensajes->expects($this->once())->method('registrarEstadoEntrega')->with('wamid.R', 'read', null)->willReturn(true);
+
+        $aplicados = (new ProcesarWebhookWhatsappHandler($notificaciones, $mensajes))
+            ->handle(['entry' => [['changes' => [['value' => ['statuses' => [['id' => 'wamid.R', 'status' => 'read']]]]]]]]);
+
+        $this->assertSame(1, $aplicados);
+    }
+
+    // --- Bandeja: responder ---
+
+    private function responder(bool $api, ?DateTimeImmutable $ultimoEntrante, array $resultado = ['ok' => true, 'wamid' => 'wamid.OUT', 'error' => null], ?WhatsappMensajeRepositoryInterface &$repo = null, ?WhatsappApiInterface &$apiMock = null): ResponderWhatsappHandler
+    {
+        $apiMock = $this->createMock(WhatsappApiInterface::class);
+        $apiMock->method('disponible')->willReturn($api);
+        $apiMock->method('enviarTexto')->willReturn($resultado);
+
+        $repo = $this->createMock(WhatsappMensajeRepositoryInterface::class);
+        $repo->method('ultimoEntrante')->willReturn($ultimoEntrante);
+
+        return new ResponderWhatsappHandler($apiMock, $repo);
+    }
+
+    public function testResponderDentroDeLas24HorasEnviaYGuardaLaRespuesta(): void
+    {
+        $ahora = new DateTimeImmutable('2026-12-05 12:00:00');
+        $handler = $this->responder(true, $ahora->modify('-3 hours'), ['ok' => true, 'wamid' => 'wamid.OUT', 'error' => null], $repo, $api);
+        $repo->expects($this->once())->method('guardarSaliente')->with('50766303262', 'Ya salio su carga', 'wamid.OUT', 'u-1', null);
+
+        $handler->handle('50766303262', '  Ya salio su carga ', 'u-1', $ahora);
+    }
+
+    public function testResponderConLaVentanaVencidaSeRechazaSinLlamarALaApi(): void
+    {
+        $ahora = new DateTimeImmutable('2026-12-05 12:00:00');
+        $handler = $this->responder(true, $ahora->modify('-25 hours'), ['ok' => true, 'wamid' => 'x', 'error' => null], $repo, $api);
+        $api->expects($this->never())->method('enviarTexto');
+        $repo->expects($this->never())->method('guardarSaliente');
+
+        $this->expectException(ValidationException::class);
+        $handler->handle('50766303262', 'hola', null, $ahora);
+    }
+
+    public function testResponderSinMensajeDelClienteOSinApiSeRechaza(): void
+    {
+        $ahora = new DateTimeImmutable('2026-12-05 12:00:00');
+
+        foreach ([[true, null, 'hola'], [false, $ahora, 'hola'], [true, $ahora, '   ']] as [$api, $ultimo, $texto]) {
+            try {
+                $this->responder($api, $ultimo)->handle('50766303262', $texto, null, $ahora);
+                $this->fail('Debio rechazarse');
+            } catch (ValidationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testSiMetaRechazaLaRespuestaSeGuardaConElErrorYSeAvisa(): void
+    {
+        $ahora = new DateTimeImmutable('2026-12-05 12:00:00');
+        $handler = $this->responder(true, $ahora, ['ok' => false, 'wamid' => null, 'error' => 'Re-engagement message (codigo 131047)'], $repo, $api);
+        $repo->expects($this->once())->method('guardarSaliente')->with('50766303262', 'hola', null, null, 'Re-engagement message (codigo 131047)');
+
+        $this->expectException(ValidationException::class);
+        $handler->handle('50766303262', 'hola', null, $ahora);
     }
 }

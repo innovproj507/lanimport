@@ -72,6 +72,12 @@ final class HuellaCambios
                 (SELECT CONCAT(COUNT(*), '-', IFNULL(SUM(estado = 'pendiente'), 0)) FROM clientes)"
         )->fetch(PDO::FETCH_NUM);
 
+        // Mensajes de WhatsApp (bandeja y campana). Aparte: si falta la migracion 075 no debe romper lo demas.
+        try {
+            $fila[] = (string) $pdo->query("SELECT CONCAT(COUNT(*), '-', IFNULL(SUM(leido_at IS NULL), 0), '-', IFNULL(SUM(CRC32(estado_entrega)), 0)) FROM whatsapp_mensajes")->fetchColumn();
+        } catch (\Throwable) {
+        }
+
         return md5(implode('|', $fila ?: []));
     }
 

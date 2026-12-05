@@ -152,6 +152,11 @@ $routes->post('cargas/(:segment)/editar', 'CargaController::update/$1', ['filter
 $routes->post('cargas/(:segment)/reenviar-correo', 'CargaController::reenviarCorreo/$1', ['filter' => ['auth', 'role:inventario,operaciones,gerente,admin']]);
 // Aviso al cliente por WhatsApp (abre wa.me con el mensaje listo): ingreso o despacho.
 $routes->post('cargas/(:segment)/whatsapp/(ingreso|despacho)', 'CargaController::avisarWhatsapp/$1/$2', ['filter' => ['auth', 'role:inventario,operaciones,gerente,admin']]);
+// Bandeja de WhatsApp: respuestas de los clientes al numero de la API.
+$bandejaWhatsapp = ['filter' => ['auth', 'role:inventario,operaciones,gerente,admin']];
+$routes->get('whatsapp', 'WhatsappBandejaController::index', $bandejaWhatsapp);
+$routes->get('whatsapp/(:num)', 'WhatsappBandejaController::conversacion/$1', $bandejaWhatsapp);
+$routes->post('whatsapp/(:num)/responder', 'WhatsappBandejaController::responder/$1', $bandejaWhatsapp);
 $routes->post('cargas/(:segment)/lpns/generar', 'CargaController::generarLpns/$1', ['filter' => $bodegaFilter]);
 $routes->post('cargas/(:segment)/lpns/imagenes', 'LpnController::generarImagenes/$1', ['filter' => $bodegaFilter]);
 // Borrar una carga ingresada por error (solo sin etiquetas LPN): trafico, gerencia y owner.

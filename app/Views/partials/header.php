@@ -100,6 +100,7 @@ require_once __DIR__ . '/view_helpers.php';
                 <p class="px-3 mb-2 text-[11px] font-semibold text-white/40 uppercase tracking-wider">Administracion</p>
                 <div class="space-y-1">
                     <?= nav_item('/clientes', 'users', 'Clientes', $currentPath, false, 'text-pink-400') ?>
+                    <?= nav_item('/whatsapp', 'chat', 'Mensajes WhatsApp', $currentPath, false, 'text-emerald-400') ?>
                     <?= nav_item('/aduaneros', 'shield', 'Aduaneros', $currentPath, false, 'text-yellow-400') ?>
                     <?= nav_item('/proveedores', 'truck', 'Proveedores', $currentPath, false, 'text-lime-400') ?>
                     <?php if ($esTrafico): ?><?= nav_item('/navieras', 'globe', 'Navieras', $currentPath, false, 'text-blue-400') ?><?php endif; ?>

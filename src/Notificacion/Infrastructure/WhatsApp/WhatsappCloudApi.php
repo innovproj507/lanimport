@@ -23,14 +23,7 @@ final class WhatsappCloudApi implements WhatsappApiInterface
 
     public function enviarPlantilla(string $telefono, string $plantilla, array $parametros): array
     {
-        if (!$this->disponible()) {
-            return ['ok' => false, 'wamid' => null, 'error' => 'El envio por la API de WhatsApp no esta configurado.'];
-        }
-
-        $version = Config::get('WHATSAPP_API_VERSION', 'v21.0');
-        $url = "https://graph.facebook.com/{$version}/" . Config::get('WHATSAPP_PHONE_ID') . '/messages';
-
-        $payload = [
+        return $this->publicar([
             'messaging_product' => 'whatsapp',
             'to' => $telefono,
             'type' => 'template',
@@ -45,7 +38,31 @@ final class WhatsappCloudApi implements WhatsappApiInterface
                     ),
                 ]],
             ],
-        ];
+        ]);
+    }
+
+    public function enviarTexto(string $telefono, string $texto): array
+    {
+        return $this->publicar([
+            'messaging_product' => 'whatsapp',
+            'to' => $telefono,
+            'type' => 'text',
+            'text' => ['preview_url' => false, 'body' => mb_substr($texto, 0, 4096)],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array{ok: bool, wamid: ?string, error: ?string}
+     */
+    private function publicar(array $payload): array
+    {
+        if (!$this->disponible()) {
+            return ['ok' => false, 'wamid' => null, 'error' => 'El envio por la API de WhatsApp no esta configurado.'];
+        }
+
+        $version = Config::get('WHATSAPP_API_VERSION', 'v21.0');
+        $url = "https://graph.facebook.com/{$version}/" . Config::get('WHATSAPP_PHONE_ID') . '/messages';
 
         $ch = curl_init($url);
         curl_setopt_array($ch, [

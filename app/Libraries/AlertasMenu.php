@@ -35,6 +35,16 @@ final class AlertasMenu
                     $alertas[] = ['texto' => 'Correos al cliente que no se enviaron', 'total' => count($fallidos), 'href' => '/cargas/' . $fallidos[0]];
                 }
 
+                // Clientes que respondieron por WhatsApp y nadie ha leido (migracion 075).
+                try {
+                    $sinLeer = (int) $pdo->query("SELECT COUNT(DISTINCT telefono) FROM whatsapp_mensajes WHERE direccion = 'entrante' AND leido_at IS NULL")->fetchColumn();
+
+                    if ($sinLeer > 0) {
+                        $alertas[] = ['texto' => 'Clientes que escribieron por WhatsApp', 'total' => $sinLeer, 'href' => '/whatsapp'];
+                    }
+                } catch (Throwable) {
+                }
+
                 $porAprobar = (int) $pdo->query("SELECT COUNT(*) FROM clientes WHERE estado = 'pendiente'")->fetchColumn();
 
                 if ($porAprobar > 0) {

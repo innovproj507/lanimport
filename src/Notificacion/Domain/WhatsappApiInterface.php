@@ -19,4 +19,11 @@ interface WhatsappApiInterface
      * @return array{ok: bool, wamid: ?string, error: ?string}
      */
     public function enviarPlantilla(string $telefono, string $plantilla, array $parametros): array;
+
+    /**
+     * Texto libre: WhatsApp solo lo entrega si el cliente escribio en las ultimas 24 h.
+     *
+     * @return array{ok: bool, wamid: ?string, error: ?string}
+     */
+    public function enviarTexto(string $telefono, string $texto): array;
 }

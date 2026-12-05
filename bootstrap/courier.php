@@ -106,6 +106,9 @@ use Courier\Carga\Infrastructure\Persistence\PdoClienteBultosCarga;
 use Courier\Notificacion\Application\EnviarAvisoWhatsappApi\EnviarAvisoWhatsappApiHandler;
 use Courier\Notificacion\Application\ProcesarWebhookWhatsapp\ProcesarWebhookWhatsappHandler;
 use Courier\Notificacion\Domain\WhatsappApiInterface;
+use Courier\Notificacion\Domain\WhatsappMensajeRepositoryInterface;
+use Courier\Notificacion\Infrastructure\Persistence\PdoWhatsappMensajeRepository;
+use Courier\Notificacion\Application\ResponderWhatsapp\ResponderWhatsappHandler;
 use Courier\Notificacion\Infrastructure\WhatsApp\WhatsappCloudApi;
 use Courier\Notificacion\Application\NotificarDespachoCarga\NotificarDespachoCargaHandler;
 use Courier\Notificacion\Application\PrepararAvisoWhatsapp\PrepararAvisoWhatsappHandler;
@@ -591,8 +594,14 @@ $container->set(EnviarAvisoWhatsappApiHandler::class, fn (Container $c) => new E
     $c->get(NotificacionRepositoryInterface::class),
     $c->get(ConfiguracionRepositoryInterface::class),
 ));
+$container->set(WhatsappMensajeRepositoryInterface::class, fn (Container $c) => new PdoWhatsappMensajeRepository($c->get(PDO::class)));
 $container->set(ProcesarWebhookWhatsappHandler::class, fn (Container $c) => new ProcesarWebhookWhatsappHandler(
     $c->get(NotificacionRepositoryInterface::class),
+    $c->get(WhatsappMensajeRepositoryInterface::class),
+));
+$container->set(ResponderWhatsappHandler::class, fn (Container $c) => new ResponderWhatsappHandler(
+    $c->get(WhatsappApiInterface::class),
+    $c->get(WhatsappMensajeRepositoryInterface::class),
 ));
 
 $container->set(NotificarDevolucionProveedorHandler::class, fn (Container $c) => new NotificarDevolucionProveedorHandler(
