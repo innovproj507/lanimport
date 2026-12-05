@@ -154,6 +154,9 @@ $routes->post('cargas/(:segment)/reenviar-correo', 'CargaController::reenviarCor
 $routes->post('cargas/(:segment)/whatsapp/(ingreso|despacho)', 'CargaController::avisarWhatsapp/$1/$2', ['filter' => ['auth', 'role:inventario,operaciones,gerente,admin']]);
 // Bandeja de WhatsApp: respuestas de los clientes al numero de la API.
 $bandejaWhatsapp = ['filter' => ['auth', 'role:inventario,operaciones,gerente,admin']];
+$routes->get('whatsapp/api/conversaciones', 'WhatsappBandejaController::apiConversaciones', $bandejaWhatsapp);
+$routes->get('whatsapp/api/(:num)/mensajes', 'WhatsappBandejaController::apiMensajes/$1', $bandejaWhatsapp);
+$routes->post('whatsapp/api/(:num)/responder', 'WhatsappBandejaController::apiResponder/$1', ['filter' => ['auth', 'role:inventario,operaciones,gerente,admin', 'csrfheader']]);
 $routes->get('whatsapp', 'WhatsappBandejaController::index', $bandejaWhatsapp);
 $routes->get('whatsapp/(:num)', 'WhatsappBandejaController::conversacion/$1', $bandejaWhatsapp);
 $routes->post('whatsapp/(:num)/responder', 'WhatsappBandejaController::responder/$1', $bandejaWhatsapp);

@@ -7,58 +7,83 @@ use App\Libraries\Csrf;
 /** @var bool $ventanaAbierta */
 /** @var array{tipo: string, texto: string}|null $aviso */
 require_once __DIR__ . '/../partials/view_helpers.php';
-$pageTitle = $cliente['nombre'] ?? $legible;
-$pageSubtitle = $legible . ($cliente !== null ? ' · cliente registrado' : ' · no esta registrado como cliente');
+$pageTitle = 'WhatsApp';
+$pageSubtitle = $cliente['nombre'] ?? $legible;
 $backHref = '/whatsapp';
 $vivoSegundos = 8;
 $headerActions = $cliente !== null ? header_button('/tracking?cliente=' . $cliente['id'], 'search', 'Ver sus cargas', 'blue') : '';
 require __DIR__ . '/../partials/header.php';
 
-$estadosEntrega = ['sent' => 'Enviado', 'delivered' => 'Entregado', 'read' => 'Leido', 'failed' => 'Fallido'];
+$titulo = $cliente['nombre'] ?? $legible;
+$hoy = new DateTimeImmutable('today');
+$etiquetaDia = static function (DateTimeImmutable $d) use ($hoy): string {
+    return match (true) {
+        $d >= $hoy => 'Hoy',
+        $d >= $hoy->modify('-1 day') => 'Ayer',
+        default => $d->format('d/m/Y'),
+    };
+};
+$tic = static function (array $m): string {
+    return match ($m['estado_entrega']) {
+        'failed' => '<span class="wa-tic fallido">!</span>',
+        'read' => '<span class="wa-tic leido">✓✓</span>',
+        'delivered' => '<span class="wa-tic">✓✓</span>',
+        default => '<span class="wa-tic">✓</span>',
+    };
+};
 ?>
+<link rel="stylesheet" href="/assets/css/whatsapp.css?v=<?= filemtime(FCPATH . 'assets/css/whatsapp.css') ?>">
 
-<?php if (!empty($aviso)): ?>
-    <div class="<?= $aviso['tipo'] === 'ok' ? 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30' : 'bg-red-500/10 text-red-600 border-red-500/30' ?> text-sm rounded-lg px-4 py-3 mb-4 border">
-        <?= htmlspecialchars($aviso['texto']) ?>
+<div class="wa-app wa-pagina" style="max-width:48rem">
+    <div class="wa-cabecera">
+        <a href="/whatsapp" title="Volver">←</a>
+        <div class="wa-avatar"><?= htmlspecialchars(mb_strtoupper(mb_substr(preg_replace('/[^\p{L}\p{N}]/u', '', $titulo) ?: '#', 0, 1))) ?></div>
+        <h3 style="flex:1;min-width:0"><?= htmlspecialchars($titulo) ?><small><?= htmlspecialchars($legible) ?><?= $cliente === null ? ' · no esta registrado como cliente' : '' ?></small></h3>
     </div>
-<?php endif; ?>
 
-<div class="bg-white rounded-xl shadow-sm p-6">
-    <div id="whatsapp-chat" data-vivo-region="global" class="space-y-2 max-h-[60vh] overflow-y-auto">
-        <?php foreach ($mensajes as $m): $mio = $m['direccion'] === 'saliente'; ?>
-            <div class="flex <?= $mio ? 'justify-end' : 'justify-start' ?>">
-                <div class="max-w-[80%] rounded-lg px-3 py-2 text-sm <?= $mio ? 'bg-emerald-100' : 'bg-slate-100' ?>">
-                    <p class="whitespace-pre-wrap break-words text-black"><?= htmlspecialchars((string) $m['texto']) ?></p>
-                    <p class="text-[11px] text-zinc-500 mt-1 text-right">
-                        <?php if ($mio && $m['usuario']): ?><?= htmlspecialchars($m['usuario']) ?> · <?php endif; ?>
-                        <?= htmlspecialchars((new DateTimeImmutable($m['fecha']))->format('d/m/Y H:i')) ?>
-                        <?php if ($mio && $m['estado_entrega']): ?> · <?= htmlspecialchars($estadosEntrega[$m['estado_entrega']] ?? $m['estado_entrega']) ?><?php endif; ?>
-                    </p>
-                    <?php if ($mio && $m['error']): ?><p class="text-[11px] text-red-600 mt-1"><?= htmlspecialchars($m['error']) ?></p><?php endif; ?>
-                </div>
+    <?php if (!empty($aviso) && $aviso['tipo'] === 'error'): ?>
+        <div class="wa-aviso-error"><?= htmlspecialchars($aviso['texto']) ?></div>
+    <?php endif; ?>
+
+    <div id="whatsapp-chat" class="wa-chat" data-vivo-region="global">
+        <?php $diaPrevio = ''; $dirPrevia = ''; foreach ($mensajes as $m):
+            $f = new DateTimeImmutable($m['fecha']);
+            $dia = $f->format('Y-m-d');
+            if ($dia !== $diaPrevio): $diaPrevio = $dia; $dirPrevia = ''; ?>
+                <div class="wa-dia"><?= htmlspecialchars($etiquetaDia($f)) ?></div>
+            <?php endif; $saliente = $m['direccion'] === 'saliente'; ?>
+            <div class="wa-msg <?= $m['direccion'] ?><?= $m['direccion'] !== $dirPrevia ? ' wa-cola' : '' ?>">
+                <?php $dirPrevia = $m['direccion']; ?>
+                <?php if ($saliente && $m['usuario']): ?><span class="wa-autor"><?= htmlspecialchars($m['usuario']) ?></span><?php endif; ?>
+                <span class="wa-texto"><?= htmlspecialchars((string) $m['texto']) ?></span>
+                <span class="wa-pie"><?= $f->format('H:i') ?><?= $saliente ? $tic($m) : '' ?></span>
+                <?php if ($saliente && $m['error']): ?><span class="wa-error"><?= htmlspecialchars($m['error']) ?></span><?php endif; ?>
             </div>
         <?php endforeach; ?>
     </div>
 
     <?php if ($ventanaAbierta): ?>
-        <form method="post" action="/whatsapp/<?= htmlspecialchars($telefono) ?>/responder" class="mt-4 flex items-end gap-2">
+        <form method="post" action="/whatsapp/<?= htmlspecialchars($telefono) ?>/responder" class="wa-barra">
             <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Csrf::token()) ?>">
-            <textarea name="texto" rows="2" required maxlength="4000" placeholder="Escriba su respuesta..."
-                      class="flex-1 rounded-lg border border-zinc-300 bg-white text-black placeholder-zinc-500 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-400 focus:outline-none"></textarea>
-            <button type="submit" class="inline-flex items-center gap-2 bg-emerald-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-emerald-500 transition">
-                <?= icon_small('chat') ?><span>Enviar</span>
-            </button>
+            <textarea name="texto" rows="1" required maxlength="4000" placeholder="Escribe un mensaje" id="wa-texto"></textarea>
+            <button type="submit" title="Enviar"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M2 21 23 12 2 3v7l15 2-15 2z"/></svg></button>
         </form>
     <?php else: ?>
-        <p class="mt-4 text-xs text-zinc-500">
-            Pasaron mas de 24 horas desde el ultimo mensaje del cliente: WhatsApp solo permite plantillas. Podra responderle aqui cuando vuelva a escribir.
-        </p>
+        <div class="wa-aviso-ventana">Pasaron mas de 24 horas desde el ultimo mensaje del cliente: WhatsApp solo permite plantillas. Podra responderle aqui cuando vuelva a escribir.</div>
     <?php endif; ?>
 </div>
 
 <script>
-    // Abre la conversacion mostrando lo mas reciente.
-    (function () { var c = document.getElementById('whatsapp-chat'); if (c) { c.scrollTop = c.scrollHeight; } })();
+    (function () {
+        var c = document.getElementById('whatsapp-chat');
+        if (c) { c.scrollTop = c.scrollHeight; }
+        var t = document.getElementById('wa-texto');
+        if (t) {
+            // Enter envia, Shift+Enter hace salto de linea.
+            t.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); t.form.submit(); } });
+            document.addEventListener('vivo:actualizado', function () { var z = document.getElementById('whatsapp-chat'); if (z) { z.scrollTop = z.scrollHeight; } });
+        }
+    })();
 </script>
 
 <?php require __DIR__ . '/../partials/footer.php'; ?>
