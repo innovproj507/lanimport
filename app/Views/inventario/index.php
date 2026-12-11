@@ -37,7 +37,7 @@ $estadoColores = [
     'reserved' => 'blue',
     'quarantine' => 'red',
     'consumed' => 'slate',
-    'returned' => 'orange',
+    'returned' => 'emerald',
     'in_return' => 'orange',
 ];
 

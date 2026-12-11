@@ -195,7 +195,7 @@ function color_estado_carga(string $estado): string
     return [
         'ingresado' => 'blue', 'en_bodega' => 'amber', 'en_transito' => 'indigo', 'en_aduana' => 'violet',
         'liberado' => 'teal', 'listo_entrega' => 'emerald', 'entregado' => 'slate', 'retenido' => 'red',
-        'devuelto_proveedor' => 'orange', 'reempacada' => 'violet',
+        'devuelto_proveedor' => 'emerald', 'reempacada' => 'violet',
     ][$estado] ?? 'slate';
 }
 
@@ -209,7 +209,7 @@ function color_estado_lpn(string $estado): string
 {
     return [
         'receiving' => 'amber', 'available' => 'emerald', 'in_repack' => 'indigo',
-        'reserved' => 'blue', 'quarantine' => 'red', 'consumed' => 'slate', 'returned' => 'orange', 'in_return' => 'orange',
+        'reserved' => 'blue', 'quarantine' => 'red', 'consumed' => 'slate', 'returned' => 'emerald', 'in_return' => 'orange',
     ][$estado] ?? 'slate';
 }
 

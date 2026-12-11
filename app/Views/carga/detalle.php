@@ -85,7 +85,7 @@ require __DIR__ . '/../partials/header.php';
                     <span class="text-sm font-medium text-zinc-700 bg-zinc-100 rounded-full px-2.5 py-0.5" title="Tipo de envio al cliente">Envio: <?= htmlspecialchars($view->tipoEnvio) ?></span>
                 <?php endif; ?>
                 <?php
-                $bultoEstadoColores = ['receiving' => 'amber', 'available' => 'emerald', 'in_repack' => 'indigo', 'reserved' => 'blue', 'quarantine' => 'red', 'consumed' => 'slate', 'returned' => 'orange', 'in_return' => 'orange'];
+                $bultoEstadoColores = ['receiving' => 'amber', 'available' => 'emerald', 'in_repack' => 'indigo', 'reserved' => 'blue', 'quarantine' => 'red', 'consumed' => 'slate', 'returned' => 'emerald', 'in_return' => 'orange'];
                 ?>
                 <?php foreach ($view->bultosPorEstado as $grupo): ?>
                     <?= badge($grupo['cantidad'] . ' ' . $grupo['estadoLabel'], $bultoEstadoColores[$grupo['estado']] ?? 'slate') ?>

@@ -25,7 +25,7 @@ enum EstadoDevolucion: string
     {
         return match ($this) {
             self::PENDIENTE => 'amber',
-            self::DESPACHADA => 'orange',
+            self::DESPACHADA => 'emerald',
             self::CANCELADA => 'slate',
         };
     }

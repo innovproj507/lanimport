@@ -36,7 +36,7 @@ $bultoEstadoClases = [
     'quarantine' => 'bg-red-500/10 text-red-600',
     'consumed' => 'bg-slate-500/10 text-slate-600',
     'in_transfer' => 'bg-indigo-500/10 text-indigo-700',
-    'returned' => 'bg-orange-500/10 text-orange-700',
+    'returned' => 'bg-emerald-500/10 text-emerald-700',
     'in_return' => 'bg-orange-500/10 text-orange-700',
 ];
 $bultoEstadoLabel = [
