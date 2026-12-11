@@ -97,6 +97,7 @@ use Courier\Carga\Infrastructure\Storage\CargaDocumentoStorage;
 use Courier\Lpn\Application\ActualizarEtiquetaLpnConfig\ActualizarEtiquetaLpnConfigHandler;
 use Courier\Lpn\Application\BuscarInventario\BuscarInventarioHandler;
 use Courier\Lpn\Application\ConfirmarRecepcionLpn\ConfirmarRecepcionLpnHandler;
+use Courier\Lpn\Application\RecibirCargaSinEscaneo\RecibirCargaSinEscaneoHandler;
 use Courier\Carga\Application\SincronizarEstadoCarga\SincronizarEstadoCargaHandler;
 use Courier\Carga\Domain\ConteoBultosCargaInterface;
 use Courier\Carga\Infrastructure\Persistence\PdoConteoBultosCarga;
@@ -310,7 +311,14 @@ $container->set(ConfirmarRecepcionLpnHandler::class, fn (Container $c) => new Co
     $c->get(BitacoraCargaInterface::class),
     $c->get(BodegaActivaInterface::class),
 ));
-$container->set(ListarLpnsPorCargaHandler::class, fn (Container $c) => new ListarLpnsPorCargaHandler($c->get(LpnRepositoryInterface::class)));
+$container->set(RecibirCargaSinEscaneoHandler::class, fn (Container $c) => new RecibirCargaSinEscaneoHandler(
+    $c->get(LpnRepositoryInterface::class),
+    $c->get(SincronizarEstadoCargaHandler::class),
+    $c->get(UnitOfWork::class),
+    $c->get(BitacoraCargaInterface::class),
+    $c->get(BodegaActivaInterface::class),
+));
+$container->set(ListarLpnsPorCargaHandler::class,fn (Container $c) => new ListarLpnsPorCargaHandler($c->get(LpnRepositoryInterface::class)));
 $container->set(BuscarInventarioHandler::class, fn (Container $c) => new BuscarInventarioHandler($c->get(LpnRepositoryInterface::class)));
 $container->set(ListarUbicacionesHandler::class, fn (Container $c) => new ListarUbicacionesHandler($c->get(UbicacionRepositoryInterface::class)));
 $container->set(RegistrarUbicacionHandler::class, fn (Container $c) => new RegistrarUbicacionHandler($c->get(UbicacionRepositoryInterface::class)));

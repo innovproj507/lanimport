@@ -172,6 +172,8 @@ $routes->post('lpn/plantilla-etiqueta', 'LpnController::guardarPlantillaEtiqueta
 $routes->get('cargas/(:segment)/comprobante', 'CargaController::comprobante/$1', ['filter' => $imprimeFilter]);
 $routes->get('cargas/(:segment)/recepcion','LpnController::showRecepcion/$1', ['filter' => $bodegaFilter]);
 $routes->post('cargas/(:segment)/recepcion/confirmar', 'LpnController::confirmarRecepcion/$1', ['filter' => $bodegaFilter]);
+// Recibir todos los bultos sin escanearlos (p.ej. van a reempaque), con motivo: inventario, trafico, gerencia y owner.
+$routes->post('cargas/(:segment)/recepcion/sin-escaneo', 'LpnController::recibirSinEscaneo/$1', ['filter' => ['auth', 'role:inventario,operaciones,gerente,admin']]);
 // App movil de bodega (PDA/tablet): pagina unica + API JSON con la misma sesion.
 // Los POST llevan el token CSRF en la cabecera X-CSRF-Token (filtro csrfheader).
 $routes->get('bodega/sw.js', 'BodegaAppController::serviceWorker');

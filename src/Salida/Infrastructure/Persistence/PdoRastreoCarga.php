@@ -255,6 +255,7 @@ final class PdoRastreoCarga implements RastreoCargaInterface
         'contenedor' => 'Contenedor asignado',
         'salida_confirmada' => 'Salida confirmada',
         'recepcion_escaneo' => 'Recepcion (escaneo)',
+        'recepcion_sin_escaneo' => 'Recibida sin escanear',
         'etiquetas_generadas' => 'Etiquetas generadas',
         'etiquetas_eliminadas' => 'Etiquetas eliminadas',
         'carga_editada' => 'Carga editada',

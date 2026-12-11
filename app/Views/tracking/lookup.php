@@ -62,7 +62,7 @@ $ordenEstado = static function (string $estado, bool $esOs): array {
 $colorMovimiento = static fn (string $tipo): string => match ($tipo) {
     'estado' => 'bg-amber-400',
     'salida_agregada', 'salida_movida', 'do_generado', 'contenedor', 'salida_ajuste' => 'bg-blue-500',
-    'escaneo_salida', 'recepcion_escaneo' => 'bg-cyan-500',
+    'escaneo_salida', 'recepcion_escaneo', 'recepcion_sin_escaneo' => 'bg-cyan-500',
     'salida_confirmada' => 'bg-emerald-500',
     'devuelta_bodega', 'orden_cancelada', 'etiquetas_eliminadas', 'carga_eliminada' => 'bg-red-500',
     'reempaque', 'traslado' => 'bg-indigo-500',

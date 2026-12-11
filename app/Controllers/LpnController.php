@@ -19,7 +19,10 @@ use Courier\Lpn\Application\ListarLpnsPorCarga\ListarLpnsPorCargaHandler;
 use Courier\Lpn\Application\ListarLpnsPorCarga\ListarLpnsPorCargaQuery;
 use Courier\Lpn\Application\ListarUbicaciones\ListarUbicacionesHandler;
 use Courier\Lpn\Application\ListarUbicaciones\ListarUbicacionesQuery;
+use Courier\Lpn\Application\RecibirCargaSinEscaneo\RecibirCargaSinEscaneoCommand;
+use Courier\Lpn\Application\RecibirCargaSinEscaneo\RecibirCargaSinEscaneoHandler;
 use Courier\Lpn\Domain\LpnRepositoryInterface;
+use Courier\Salida\Domain\RastreoCargaInterface;
 use Courier\Shared\Domain\Exception\NotFoundException;
 use Courier\Shared\Domain\Exception\ValidationException;
 
@@ -57,12 +60,49 @@ final class LpnController extends BaseController
 
         $ubicaciones = $this->container()->get(ListarUbicacionesHandler::class)->handle(new ListarUbicacionesQuery());
 
+        // Recepciones sin escaneo anteriores de esta carga (con su motivo).
+        $sinEscaneo = array_values(array_filter(
+            $this->container()->get(RastreoCargaInterface::class)->movimientos($id),
+            static fn (array $m) => $m['tipo'] === 'recepcion_sin_escaneo',
+        ));
+
+        $aviso = $_SESSION['recepcion_aviso'] ?? null;
+        unset($_SESSION['recepcion_aviso']);
+
         return view('lpn/recepcion', [
             'carga' => $carga,
             'lpns' => $lpns,
             'ubicaciones' => $ubicaciones,
             'imagenesFaltan' => $imagenes->faltan,
+            'sinEscaneo' => $sinEscaneo,
+            'aviso' => $aviso,
+            'puedeRecibirSinEscaneo' => in_array($this->container()->get(SessionManager::class)->currentRol(), ['inventario', 'operaciones', 'gerente', 'admin'], true),
         ]);
+    }
+
+    /** Recibe todos los bultos pendientes de la carga sin escanearlos, con el motivo (queda en la bitacora). */
+    public function recibirSinEscaneo(string $id): RedirectResponse
+    {
+        $volver = '/cargas/' . rawurlencode($id) . '/recepcion';
+
+        if (!Csrf::verify($this->request->getPost('_csrf'))) {
+            $_SESSION['recepcion_aviso'] = ['tipo' => 'error', 'texto' => 'Sesion expirada, por favor intente de nuevo.'];
+
+            return redirect()->to($volver);
+        }
+
+        try {
+            $n = $this->container()->get(RecibirCargaSinEscaneoHandler::class)->handle(new RecibirCargaSinEscaneoCommand(
+                $id,
+                (string) $this->request->getPost('motivo'),
+                (string) $this->container()->get(SessionManager::class)->currentUsuarioId(),
+            ));
+            $_SESSION['recepcion_aviso'] = ['tipo' => 'ok', 'texto' => "Se recibieron {$n} bulto(s) sin escanear: ya estan disponibles."];
+        } catch (ValidationException|NotFoundException $e) {
+            $_SESSION['recepcion_aviso'] = ['tipo' => 'error', 'texto' => $e->getMessage()];
+        }
+
+        return redirect()->to($volver);
     }
 
     /** Una tanda de imagenes de etiquetas pendientes (cargas grandes): la pantalla repite hasta faltan = 0. */

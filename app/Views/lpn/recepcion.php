@@ -5,6 +5,11 @@ use App\Libraries\Csrf;
 /** @var array<int, \Courier\Lpn\Domain\Ubicacion> $ubicaciones */
 /** @var int $imagenesFaltan etiquetas cuya imagen aun no se dibuja (cargas grandes: se terminan aqui por tandas) */
 $imagenesFaltan ??= 0;
+/** @var array<int, array{fecha: string, detalle: ?string, usuario: ?string}> $sinEscaneo recepciones sin escaneo anteriores */
+$sinEscaneo ??= [];
+$aviso ??= null;
+$puedeRecibirSinEscaneo ??= false;
+$pendientesRecibir = count(array_filter($lpns, static fn ($l) => $l->estado()->value === 'receiving'));
 $pageTitle = 'Recepcion de LPNs';
 $pageSubtitle = 'Tracking: ' . (string) $carga->trackingNumero();
 $backHref = '/cargas/' . $carga->id();
@@ -78,6 +83,46 @@ $estadoColores = [
             Recibidos: <span id="lpn-recibidos-carga" class="font-semibold"><?= count(array_filter($lpns, static fn ($l) => $l->estado()->value !== 'receiving')) ?></span> de <?= count($lpns) ?>
         </p>
     </div>
+    <?php if ($aviso !== null): ?>
+        <p class="mt-4 rounded-lg px-4 py-3 text-sm font-medium <?= $aviso['tipo'] === 'ok' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200' ?>">
+            <?= htmlspecialchars($aviso['texto']) ?>
+        </p>
+    <?php endif; ?>
+
+    <?php foreach ($sinEscaneo as $m): ?>
+        <div class="mt-4 rounded-lg px-4 py-3 text-sm bg-sky-50 border border-sky-200 text-sky-900">
+            <span class="font-semibold">Recibida sin escanear</span>
+            · <?= htmlspecialchars(date('d/m/Y H:i', strtotime($m['fecha']))) ?>
+            <?= !empty($m['usuario']) ? '· ' . htmlspecialchars((string) $m['usuario']) : '' ?>
+            <div class="mt-1"><?= htmlspecialchars((string) $m['detalle']) ?></div>
+        </div>
+    <?php endforeach; ?>
+
+    <?php if ($puedeRecibirSinEscaneo && $pendientesRecibir > 0): ?>
+        <details class="mt-4 rounded-lg border border-zinc-200 bg-slate-50">
+            <summary class="cursor-pointer select-none px-4 py-2 text-sm font-medium text-zinc-700">
+                Recibir sin escanear (<?= $pendientesRecibir ?> bulto<?= $pendientesRecibir === 1 ? '' : 's' ?> pendiente<?= $pendientesRecibir === 1 ? '' : 's' ?>)
+            </summary>
+            <form method="post" action="/cargas/<?= htmlspecialchars($carga->id()) ?>/recepcion/sin-escaneo" class="px-4 pb-4 pt-2"
+                  onsubmit="return confirm('Se marcaran <?= $pendientesRecibir ?> bulto(s) como recibidos (Disponible) sin escanearlos. ¿Continuar?');">
+                <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Csrf::token()) ?>">
+                <p class="text-sm text-zinc-600 mb-2">
+                    Todos los bultos pendientes pasan a <strong>Disponible</strong> (sin ubicacion) como si se hubieran escaneado.
+                    Use esto solo cuando la carga no se pistolea, por ejemplo si llega para reempaque.
+                </p>
+                <label class="block text-sm font-medium text-zinc-700 mb-1">Motivo por el que no se escaneo (obligatorio)</label>
+                <textarea name="motivo" required minlength="5" maxlength="500" rows="2"
+                          placeholder="Ej.: llega para reempaque, se escanean las cajas nuevas"
+                          class="w-full rounded-lg border border-zinc-300 bg-white text-black px-3 py-2 focus:ring-2 focus:ring-amber-400 focus:outline-none"></textarea>
+                <div class="flex justify-end mt-2">
+                    <button type="submit" class="inline-flex items-center gap-2 bg-amber-500 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-amber-600 transition">
+                        Recibir <?= $pendientesRecibir ?> bulto<?= $pendientesRecibir === 1 ? '' : 's' ?> sin escanear
+                    </button>
+                </div>
+            </form>
+        </details>
+    <?php endif; ?>
+
     <p id="lpn-scan-mensaje" class="hidden mt-4 rounded-lg px-4 py-3 text-base font-medium"></p>
     <ul id="lpn-scan-historial" class="mt-3 space-y-1 text-sm text-zinc-600"></ul>
     <input type="hidden" id="lpn-csrf" value="<?= htmlspecialchars(Csrf::token()) ?>">
