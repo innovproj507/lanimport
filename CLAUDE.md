@@ -285,6 +285,14 @@ Barcode and label images are generated server-side into `public/` (`PicqerBarcod
 - The LPN label's serie (bulto X/Y) depends only on the template (Configuracion > Etiqueta LPN, `lpn_etiqueta_config.mostrar_serie`), not on the client's country. `paises.mostrar_serie_etiqueta` is no longer used. Migration 061 regenerated the labels that had come out without it.
 - Images keep their file name when regenerated, so views link them with `url_archivo_publico()` (adds `?v=<mtime>`) to avoid stale caches. Uploaded documents are also stored under `public/uploads`. Physical printing goes through a separate local "Agente de Impresion LAN" at `http://localhost:9898`, which `public/assets/js/local-print.js` calls. Its source (PowerShell, no dependencies) is in `herramientas/agente-impresion/`; users download it from the Impresoras page as `public/descargas/AgenteImpresionLAN.zip` and install it with `Instalar.bat`. After changing the agent, rebuild the ZIP with `powershell -ExecutionPolicy Bypass -File herramientas/empaquetar-agente.ps1`.
 
+### Seguridad, concurrencia y operacion
+
+- **Uploads:** every user file goes through `Shared\Infrastructure\Storage\ArchivoSubido` (extension whitelist + real type with finfo + system-generated name; never the user's name). In production nginx refuses scripts under `/uploads` (`conf/vhost_nginx.conf` of the domain in Plesk, applied with `plesk sbin httpdmng --reconfigure-domain`).
+- **Scope:** cliente/aduanero only see their own cargas (`AlcanceRastreo::permiteCarga()`, also in the API); internal screens by cargaId call `exigirCargaAccesible()` (404 for another bodega).
+- **Concurrency:** a handler that moves LPNs out of `available` must lock them inside the UnitOfWork with `LpnRepositoryInterface::bloquearDisponibles()` (FOR UPDATE, ids sorted). Reempaque actions read the order with `findByIdParaActualizar()`. A salida scan writes only its line (`guardarEscaneoLinea()`), never `save()` of the whole order.
+- **Time zone:** `ConnectionFactory` sets the MySQL session `time_zone` to the APP_TIMEZONE offset, so `NOW()` and PHP dates agree (all date columns are DATETIME). History was corrected on 2026-12-11 with `bin/corregir_zona_horaria.php` (run once; do not run again).
+- **Cron (production):** `/etc/cron.d/lanimport-mantenimiento` runs `bin/mantenimiento.php` daily at 08:00 UTC (log in `writable/logs/mantenimiento.log`). `storage/logs/app-YYYY-MM-DD.log` rotates daily (30 days); production uses `LOG_LEVEL=info`.
+
 ### Cross-context rules (from the original project)
 
 - Put state-transition invariants on enums/entities (e.g. `CargaStatus::assertTransitionTo`), not in handlers.
