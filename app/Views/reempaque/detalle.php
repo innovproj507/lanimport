@@ -6,7 +6,11 @@ use App\Libraries\Csrf;
 /** @var string|null $mensaje */
 require_once __DIR__ . '/../partials/view_helpers.php';
 $pageTitle = 'Reempaque ' . ($orden->codigo() ?? '');
-$pageSubtitle = ($cliente?->nombreCompleto() ?? '—') . ' · ' . $orden->tipo()->label();
+/** @var array<int, \Courier\Cliente\Domain\Cliente> $clientesOrden reempaque de varios clientes */
+$clientesOrden ??= [];
+$variosClientes = $orden->clienteId() === null;
+$nombreClientes = $variosClientes ? 'Varios clientes: ' . implode(', ', array_map(static fn ($c) => $c->nombreCompleto(), $clientesOrden)) : ($cliente?->nombreCompleto() ?? '—');
+$pageSubtitle = $nombreClientes . ' · ' . $orden->tipo()->label();
 $backHref = '/reempaques/historial';
 require __DIR__ . '/../partials/header.php';
 
@@ -38,6 +42,13 @@ foreach ($sinEmpacar as $id) {
             <?= badge($orden->estado()->label(), $estadoColores[$orden->estado()->value] ?? 'slate') ?>
         </div>
         <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+            <?php if ($variosClientes): ?>
+            <div class="sm:col-span-2">
+                <dt class="text-zinc-500">Clientes</dt>
+                <dd class="text-black font-medium"><?= htmlspecialchars(implode(', ', array_map(static fn ($c) => $c->nombreCompleto(), $clientesOrden))) ?></dd>
+                <dd class="text-xs text-zinc-500 mt-1">Cada caja queda a nombre del cliente de lo que lleva, con su marca, su proveedor y su numeracion (1/N por carga).</dd>
+            </div>
+            <?php else: ?>
             <div><dt class="text-zinc-500">Cliente</dt><dd class="text-black font-medium"><?= htmlspecialchars($cliente?->nombreCompleto() ?? '—') ?></dd></div>
             <div class="sm:col-span-2">
                 <dt class="text-zinc-500">Cajas nuevas a nombre de</dt>
@@ -62,6 +73,7 @@ foreach ($sinEmpacar as $id) {
                     </details>
                 <?php endif; ?>
             </div>
+            <?php endif; ?>
             <div><dt class="text-zinc-500">Tipo</dt><dd class="text-black font-medium"><?= htmlspecialchars($orden->tipo()->label()) ?></dd></div>
             <div class="sm:col-span-2"><dt class="text-zinc-500">Instruccion</dt><dd class="text-black"><?= htmlspecialchars($orden->instrucciones() ?? 'Sin instruccion') ?></dd></div>
             <div><dt class="text-zinc-500">Ordenada</dt><dd class="text-black"><?= htmlspecialchars($orden->createdAt()->format('d/m/Y H:i')) ?></dd></div>
@@ -114,6 +126,11 @@ foreach ($sinEmpacar as $id) {
                         <p class="font-mono font-semibold text-black"><?= htmlspecialchars($codigoCaja) ?>
                             <span class="ml-2"><?= $caja['cerrada'] ? badge('Cerrada', 'emerald') : badge('Abierta en la PDA', 'amber') ?></span>
                         </p>
+                        <?php if ($caja['cerrada']): $lpnCaja = $lpnsPorId[$cajaId] ?? null; ?>
+                            <p class="text-sm text-black mt-1">Marca <strong><?= htmlspecialchars($lpnCaja?->marca() ?? '—') ?></strong>
+                                <?php if ($variosClientes): foreach ($clientesOrden as $cl) { if ($cl->id() === $lpnCaja?->clienteId()) { echo ' · ' . htmlspecialchars($cl->nombreCompleto()); } } endif; ?>
+                            </p>
+                        <?php endif; ?>
                         <p class="text-sm text-zinc-600 mt-1">Caja <?= $numero ?> · <?= count($caja['contenido']) ?> bulto(s):
                             <span class="font-mono text-xs"><?= htmlspecialchars(implode(', ', array_map($codigo, $caja['contenido']))) ?></span>
                         </p>
@@ -161,7 +178,7 @@ $valorForm = static fn (string $cajaId, string $campo): string => htmlspecialcha
         <div>
             <h2 class="font-semibold text-black">Nuevo ingreso con las medidas de las cajas</h2>
             <p class="text-xs text-zinc-500 mt-1">Para enviar las cajas como carga nueva (p.ej. aereo, sin paleta): se crea un tracking nuevo por cada carga de origen (con sus cajas, su proveedor y etiquetas 1/N), a nombre de
-                <strong><?= htmlspecialchars(!empty($clienteCajas) ? $clienteCajas->nombreCompleto() : ($cliente?->nombreCompleto() ?? '—')) ?></strong>, una linea por caja con su ancho, alto, largo, peso y P3.
+                <strong><?= htmlspecialchars(!empty($clienteCajas) ? $clienteCajas->nombreCompleto() : ($variosClientes ? 'el cliente de cada carga' : ($cliente?->nombreCompleto() ?? '—'))) ?></strong>, una linea por caja con su ancho, alto, largo, peso y P3.
                 Las cargas originales que queden sin bultos pasan a "Reempacada" y la salida se arma con la carga nueva.</p>
         </div>
 

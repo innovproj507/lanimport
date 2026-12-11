@@ -45,6 +45,7 @@ final class EmpacarBultoReempaqueHandler implements CommandHandlerInterface
         if ($command->quitar) {
             $orden->quitar($lpn->id());
         } else {
+            $this->assertMismoCliente($orden, $lpn);
             $orden->empacar($lpn->id());
         }
 
@@ -71,5 +72,27 @@ final class EmpacarBultoReempaqueHandler implements CommandHandlerInterface
             'enCaja' => $abierta !== null ? count($orden->cajas()[$abierta]['contenido']) : 0,
             'repartidoEn' => $repartidoEn,
         ];
+    }
+
+    /**
+     * Reempaque de varios clientes: una caja no mezcla clientes (sale a nombre de uno). Si las
+     * cajas van todas a un cliente destino, si se pueden mezclar.
+     */
+    private function assertMismoCliente(\Courier\Reempaque\Domain\ReempaqueOrden $orden, \Courier\Lpn\Domain\Lpn $lpn): void
+    {
+        $abierta = $orden->cajaAbierta();
+        if ($orden->clienteCajas() !== null || $abierta === null) {
+            return;
+        }
+
+        foreach ($orden->cajas()[$abierta]['contenido'] as $otroId) {
+            $otro = $this->lpns->findById($otroId);
+            if ($otro !== null && $otro->clienteId() !== $lpn->clienteId()) {
+                throw new \Courier\Shared\Domain\Exception\ValidationException(
+                    "{$lpn->codigo()} es de otro cliente que lo que ya va en esta caja ({$otro->codigo()}, marca {$otro->marca()}): cierre esta caja y abra otra para ese cliente."
+                );
+            }
+            break;
+        }
     }
 }

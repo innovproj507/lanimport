@@ -31,25 +31,43 @@ use Courier\Shared\Domain\Exception\ValidationException;
  */
 final class ReempaqueController extends BaseController
 {
-    /** "Ordenar reempaque": cliente, sus cargas con bultos listos, tipo e instruccion para bodega. */
+    /** "Ordenar reempaque": clientes (uno o varios), sus cargas con bultos listos, tipo e instruccion para bodega. */
     public function index(): string
     {
-        return $this->renderOrdenar((string) ($this->request->getGet('cliente_id') ?? ''), null, [], '', '');
+        return $this->renderOrdenar($this->clientesElegidos($this->request->getGet('cliente_id')), null, [], '', '');
     }
 
-    /** @param array<int, string> $seleccionadas */
-    private function renderOrdenar(string $clienteId, ?string $error, array $seleccionadas, string $tipo, string $instrucciones): string
+    /**
+     * cliente_id puede venir uno (?cliente_id=x) o varios (?cliente_id[]=x&cliente_id[]=y).
+     *
+     * @return array<int, string>
+     */
+    private function clientesElegidos(mixed $valor): array
+    {
+        $ids = is_array($valor) ? $valor : [$valor];
+
+        return array_values(array_unique(array_filter(array_map(static fn ($v) => trim((string) $v), $ids))));
+    }
+
+    /**
+     * @param array<int, string> $clienteIds
+     * @param array<int, string> $seleccionadas
+     */
+    private function renderOrdenar(array $clienteIds, ?string $error, array $seleccionadas, string $tipo, string $instrucciones): string
     {
         if ($error !== null) {
             $this->response->setStatusCode(422);
         }
 
-        $cliente = $clienteId !== '' ? $this->container()->get(ClienteRepositoryInterface::class)->findById($clienteId) : null;
-        // Cargas en bodega (mismo listado que "Armar salida").
+        $repoClientes = $this->container()->get(ClienteRepositoryInterface::class);
+        $elegidos = array_values(array_filter(array_map(static fn (string $id) => $repoClientes->findById($id), $clienteIds)));
+        $idsElegidos = array_map(static fn ($c) => $c->id(), $elegidos);
+        // Cargas en bodega (mismo listado que "Armar salida"), de los clientes elegidos.
         $todas = $this->container()->get(CargasParaSalidaInterface::class)->listar();
-        $cargas = $cliente !== null
-            ? array_values(array_filter($todas, static fn (array $c) => $c['clienteId'] === $clienteId))
-            : [];
+        $cargas = array_values(array_filter($todas, static fn (array $c) => in_array($c['clienteId'], $idsElegidos, true)));
+        if (count($idsElegidos) > 1) {
+            usort($cargas, static fn (array $a, array $b) => strcasecmp((string) $a['cliente'], (string) $b['cliente']));
+        }
 
         // Para elegir el cliente: solo los que tienen bultos listos para reempacar (escaneados y libres).
         $clientesConBultos = [];
@@ -69,7 +87,8 @@ final class ReempaqueController extends BaseController
         return view('reempaque/ordenar', [
             'clientesConBultos' => $clientesConBultos,
             'clientes' => $this->container()->get(ListarClientesHandler::class)->handle(new ListarClientesQuery()),
-            'cliente' => $cliente,
+            'elegidos' => $elegidos,
+            'cliente' => count($elegidos) === 1 ? $elegidos[0] : null,
             'cargas' => $cargas,
             'tipos' => TipoReempaque::seleccionables(),
             'seleccionadas' => $seleccionadas,
@@ -81,14 +100,14 @@ final class ReempaqueController extends BaseController
 
     public function store(): RedirectResponse|string
     {
-        $clienteId = (string) ($this->request->getPost('cliente_id') ?? '');
+        $clienteIds = $this->clientesElegidos($this->request->getPost('cliente_id'));
         $tipo = (string) ($this->request->getPost('tipo') ?? '');
         $instrucciones = trim((string) ($this->request->getPost('instrucciones') ?? ''));
         $cargaIds = $this->request->getPost('carga_ids') ?? [];
         $cargaIds = is_array($cargaIds) ? array_values(array_unique(array_map('strval', $cargaIds))) : [];
 
         if (!Csrf::verify($this->request->getPost('_csrf'))) {
-            return $this->renderOrdenar($clienteId, 'Sesion expirada, intente de nuevo.', $cargaIds, $tipo, $instrucciones);
+            return $this->renderOrdenar($clienteIds, 'Sesion expirada, intente de nuevo.', $cargaIds, $tipo, $instrucciones);
         }
 
         /** @var SessionManager $sessionManager */
@@ -100,7 +119,7 @@ final class ReempaqueController extends BaseController
 
             $ordenId = $this->container()->get(IniciarReempaqueHandler::class)->handle(new IniciarReempaqueCommand(
                 $tipo,
-                $clienteId,
+                $clienteIds,
                 $lpnIds,
                 (string) $sessionManager->currentUsuarioId(),
                 $instrucciones !== '' ? $instrucciones : null,
@@ -111,7 +130,7 @@ final class ReempaqueController extends BaseController
 
             return redirect()->to('/reempaques/' . $ordenId);
         } catch (ValidationException $e) {
-            return $this->renderOrdenar($clienteId, $e->getMessage(), $cargaIds, $tipo, $instrucciones);
+            return $this->renderOrdenar($clienteIds, $e->getMessage(), $cargaIds, $tipo, $instrucciones);
         }
     }
 
@@ -139,7 +158,9 @@ final class ReempaqueController extends BaseController
 
         return view('reempaque/detalle', [
             'orden' => $orden,
-            'cliente' => $this->container()->get(ClienteRepositoryInterface::class)->findById($orden->clienteId()),
+            'cliente' => $orden->clienteId() !== null ? $this->container()->get(ClienteRepositoryInterface::class)->findById($orden->clienteId()) : null,
+            // Reempaque de varios clientes: todos (cada caja va a nombre del de su contenido).
+            'clientesOrden' => $orden->clienteId() === null ? $this->clientesDeOrden($orden->id()) : [],
             'clientes' => $this->container()->get(ListarClientesHandler::class)->handle(new ListarClientesQuery()),
             'ingreso' => $this->datosNuevoIngreso($orden, $lpnsPorId),
             'clienteCajas' => $orden->clienteDestinoId() !== null ? $this->container()->get(ClienteRepositoryInterface::class)->findById($orden->clienteDestinoId()) : null,
@@ -185,6 +206,19 @@ final class ReempaqueController extends BaseController
             'valor' => round($valor, 2),
             'tipoEnvio' => $tipoEnvio,
         ];
+    }
+
+    /** @return array<int, \Courier\Cliente\Domain\Cliente> */
+    private function clientesDeOrden(string $ordenId): array
+    {
+        $repo = $this->container()->get(ClienteRepositoryInterface::class);
+        $clientes = array_values(array_filter(array_map(
+            static fn (string $id) => $repo->findById($id),
+            $this->container()->get(\Courier\Reempaque\Domain\ReempaqueOrdenRepositoryInterface::class)->clientesDeOrden($ordenId),
+        )));
+        usort($clientes, static fn ($a, $b) => strcasecmp($a->nombreCompleto(), $b->nombreCompleto()));
+
+        return $clientes;
     }
 
     /** Genera el nuevo ingreso (tracking nuevo) con las medidas de cada caja. */
@@ -296,9 +330,21 @@ final class ReempaqueController extends BaseController
             $mapaClientes[$cliente->id()] = $cliente->nombreCompleto();
         }
 
+        // Reempaques de varios clientes: sus nombres.
+        $repoOrdenes = $this->container()->get(\Courier\Reempaque\Domain\ReempaqueOrdenRepositoryInterface::class);
+        $variosClientes = [];
+        foreach ($ordenes as $o) {
+            if ($o->clienteId() === null) {
+                $nombres = array_map(static fn (string $id) => $mapaClientes[$id] ?? '—', $repoOrdenes->clientesDeOrden($o->id()));
+                sort($nombres);
+                $variosClientes[$o->id()] = $nombres;
+            }
+        }
+
         return view('reempaque/historial', [
             'ordenes' => $ordenes,
             'mapaClientes' => $mapaClientes,
+            'variosClientes' => $variosClientes,
             'clientes' => $clientes,
             'filtros' => ['estado' => $estado, 'cliente_id' => $clienteId],
         ]);

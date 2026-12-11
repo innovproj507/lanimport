@@ -110,6 +110,23 @@ final class PdoReempaqueOrdenRepository implements ReempaqueOrdenRepositoryInter
         return $id !== false && $id !== null ? (string) $id : null;
     }
 
+    public function rotularCaja(string $cajaId, string $clienteId, ?string $marca): void
+    {
+        $this->connection->prepare('UPDATE lpns SET cliente_id = ?, marca = ?, updated_at = NOW() WHERE id = ?')
+            ->execute([$clienteId, $marca, $cajaId]);
+    }
+
+    public function clientesDeOrden(string $ordenId): array
+    {
+        $stmt = $this->connection->prepare(
+            "SELECT DISTINCT l.cliente_id FROM reempaque_lpns rl JOIN lpns l ON l.id = rl.lpn_id
+             WHERE rl.reempaque_orden_id = ? AND rl.rol = 'origen'"
+        );
+        $stmt->execute([$ordenId]);
+
+        return array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     public function cargasGeneradas(string $ordenId): array
     {
         $stmt = $this->connection->prepare(
@@ -212,10 +229,14 @@ final class PdoReempaqueOrdenRepository implements ReempaqueOrdenRepositoryInter
         }
 
         if (!empty($filtros['clienteId'])) {
-            // El cliente de las cargas o el de las cajas (reempaque que cambia de cliente).
-            $where[] = '(cliente_id = :cliente_id OR cliente_destino_id = :cliente_destino)';
+            // El cliente de las cargas o el de las cajas (reempaque que cambia de cliente), o uno
+            // de los clientes de un reempaque de varios.
+            $where[] = "(cliente_id = :cliente_id OR cliente_destino_id = :cliente_destino OR (cliente_id IS NULL AND EXISTS (
+                SELECT 1 FROM reempaque_lpns xr JOIN lpns xl ON xl.id = xr.lpn_id
+                WHERE xr.reempaque_orden_id = reempaque_ordenes.id AND xr.rol = 'origen' AND xl.cliente_id = :cliente_varios)))";
             $params[':cliente_id'] = $filtros['clienteId'];
             $params[':cliente_destino'] = $filtros['clienteId'];
+            $params[':cliente_varios'] = $filtros['clienteId'];
         }
 
         if (($bodega = $this->bodegaActiva?->id()) !== null) {
@@ -286,7 +307,7 @@ final class PdoReempaqueOrdenRepository implements ReempaqueOrdenRepositoryInter
         return new ReempaqueOrden(
             new Uuid($ordenId),
             TipoReempaque::from((string) $row['tipo']),
-            (string) $row['cliente_id'],
+            $row['cliente_id'] !== null ? (string) $row['cliente_id'] : null,
             EstadoReempaqueOrden::from((string) $row['estado']),
             array_map('strval', $origenes->fetchAll(PDO::FETCH_COLUMN)),
             $cajas,

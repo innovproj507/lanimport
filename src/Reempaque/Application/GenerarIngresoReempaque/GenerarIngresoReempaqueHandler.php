@@ -149,7 +149,7 @@ final class GenerarIngresoReempaqueHandler
                 . ($command->notas !== null && trim($command->notas) !== '' ? "\n" . trim($command->notas) : ''));
 
             $registro = $this->registrarCarga->handle(new RegistrarCargaCommand(
-                $orden->clienteCajas(),
+                $orden->clienteCajas() ?? $grupo['cajas'][0]->clienteId(), // varios clientes: el de sus cajas
                 $proveedores !== [] ? mb_substr(implode(' / ', $proveedores), 0, 190) : 'REEMPAQUE ' . $orden->codigo(),
                 count($proveedores) === 1 && $primera !== null ? $primera->proveedorIdentificador() : null,
                 $aduanero?->identificador(),

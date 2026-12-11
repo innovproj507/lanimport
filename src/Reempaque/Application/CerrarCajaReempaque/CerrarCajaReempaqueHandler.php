@@ -53,15 +53,37 @@ final class CerrarCajaReempaqueHandler implements CommandHandlerInterface
 
         $lpnId = $orden->cerrarCaja();
         $caja = $this->lpns->findById($lpnId);
-        $bultos = count($orden->cajas()[$lpnId]['contenido']);
+        $contenido = $orden->cajas()[$lpnId]['contenido'];
+        $bultos = count($contenido);
 
-        $this->unitOfWork->run(function () use ($orden, $caja) {
+        // Cliente y marca de la caja: los de lo que lleva (la marca mas repetida). Asi en un
+        // reempaque de varios clientes o marcas cada caja sale con los suyos.
+        $marcas = [];
+        $clienteContenido = null;
+        foreach ($contenido as $origenId) {
+            $origen = $this->lpns->findById($origenId);
+            if ($origen === null) {
+                continue;
+            }
+            $clienteContenido ??= $origen->clienteId();
+            if (($origen->marca() ?? '') !== '') {
+                $marcas[$origen->marca()] = ($marcas[$origen->marca()] ?? 0) + 1;
+            }
+        }
+        arsort($marcas);
+        $marca = $marcas !== [] ? (string) array_key_first($marcas) : $caja?->marca();
+        $cliente = $orden->clienteCajas() ?? $clienteContenido ?? $caja?->clienteId();
+
+        $this->unitOfWork->run(function () use ($orden, $caja, $marca, $cliente) {
             $this->ordenes->save($orden);
 
             if ($caja !== null) {
+                if ($cliente !== null) {
+                    $this->ordenes->rotularCaja($caja->id(), $cliente, $marca);
+                }
                 // Solo la marca: el numero de caja (1/4, 2/4...) se pone al terminar el reempaque,
                 // cuando se sabe cuantas cajas son (TerminarReempaqueHandler).
-                $ruta = $this->etiquetas->generate((string) $caja->codigo(), $caja->marca());
+                $ruta = $this->etiquetas->generate((string) $caja->codigo(), $marca);
                 $this->etiquetaRepositorio->saveParaLpn($caja->id(), $ruta);
             }
         });

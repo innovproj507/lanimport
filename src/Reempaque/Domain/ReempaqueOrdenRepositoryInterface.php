@@ -22,6 +22,19 @@ interface ReempaqueOrdenRepositoryInterface
      */
     public function cambiarClienteCajas(string $ordenId, ?string $clienteDestinoId, string $clienteCajasId): void;
 
+    /**
+     * Pone a la caja el cliente y la marca de lo que lleva (al cerrarla): en un reempaque de
+     * varios clientes o marcas, cada caja sale con los suyos.
+     */
+    public function rotularCaja(string $cajaId, string $clienteId, ?string $marca): void;
+
+    /**
+     * Clientes de los bultos que entraron a la orden.
+     *
+     * @return array<int, string>
+     */
+    public function clientesDeOrden(string $ordenId): array;
+
     /** Carga (nuevo ingreso) que se genero con las cajas de esta orden, o null. */
     public function cargaGenerada(string $ordenId): ?string;
 

@@ -335,14 +335,24 @@ final class BodegaApiController extends BaseApiController
     private function resumenReempaque(ReempaqueOrden $orden): array
     {
         $clientes = $this->container()->get(ClienteRepositoryInterface::class);
-        $cliente = $clientes->findById($orden->clienteId());
         // Si las cajas salen a nombre de otro cliente, bodega lo ve al armarlas.
         $destino = $orden->clienteDestinoId() !== null ? $clientes->findById($orden->clienteDestinoId()) : null;
+        if ($orden->clienteId() === null) {
+            // Varios clientes: bodega arma cajas separadas por cliente.
+            $nombres = array_filter(array_map(
+                static fn (string $id) => $clientes->findById($id)?->nombreCompleto(),
+                $this->container()->get(\Courier\Reempaque\Domain\ReempaqueOrdenRepositoryInterface::class)->clientesDeOrden($orden->id()),
+            ));
+            sort($nombres);
+            $nombreCliente = 'Varios clientes (una caja por cliente): ' . implode(', ', $nombres);
+        } else {
+            $nombreCliente = (string) $clientes->findById($orden->clienteId())?->nombreCompleto();
+        }
 
         return [
             'id' => $orden->id(),
             'codigo' => $orden->codigo(),
-            'cliente' => $cliente?->nombreCompleto() . ($destino !== null ? ' → cajas a nombre de ' . $destino->nombreCompleto() : ''),
+            'cliente' => $nombreCliente . ($destino !== null ? ' → cajas a nombre de ' . $destino->nombreCompleto() : ''),
             'tipo' => $orden->tipo()->label(),
             'instrucciones' => $orden->instrucciones(),
             'estado' => $orden->estado()->value,

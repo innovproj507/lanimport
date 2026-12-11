@@ -53,9 +53,10 @@ final class AbrirCajaReempaqueHandler implements CommandHandlerInterface
             $numero++;
         }
 
-        $caja = Lpn::abrirCajaReempaque(Uuid::generate(), $orden->clienteCajas(), $prefijo . $numero, array_key_first($marcas));
-        // La caja queda en la bodega de sus bultos.
+        // La caja queda en la bodega de sus bultos. Cliente y marca son provisionales: al cerrarla
+        // toma los de lo que lleva (CerrarCajaReempaqueHandler), por si la orden junta varios.
         $primero = $orden->origenLpnIds() !== [] ? $this->lpns->findById($orden->origenLpnIds()[0]) : null;
+        $caja = Lpn::abrirCajaReempaque(Uuid::generate(), $orden->clienteCajas() ?? (string) $primero?->clienteId(), $prefijo . $numero, array_key_first($marcas));
         if ($primero !== null) {
             $caja->asignarBodega($primero->bodegaId());
         }

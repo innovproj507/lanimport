@@ -40,7 +40,11 @@ final class IniciarReempaqueHandler implements CommandHandlerInterface
         if ($tipo === null || !in_array($tipo, TipoReempaque::seleccionables(), true)) {
             throw new ValidationException('Seleccione el tipo de reempaque.');
         }
-        if ($command->clienteDestinoId !== null && $command->clienteDestinoId !== '' && $command->clienteDestinoId !== $command->clienteId
+        $elegidos = array_values(array_unique(array_filter(array_map('strval', $command->clienteIds))));
+        if ($elegidos === []) {
+            throw new ValidationException('Seleccione el cliente.');
+        }
+        if ($command->clienteDestinoId !== null && $command->clienteDestinoId !== ''
             && $this->clientes?->findById($command->clienteDestinoId) === null) {
             throw new ValidationException('El cliente a cuyo nombre quedan las cajas no existe.');
         }
@@ -58,18 +62,25 @@ final class IniciarReempaqueHandler implements CommandHandlerInterface
                 throw new ValidationException("El LPN {$lpn->codigo()} ya no esta disponible (otra orden lo tomo o cambio de estado). Recargue la pagina.");
             }
 
-            if ($lpn->clienteId() !== $command->clienteId) {
-                throw new ValidationException("El LPN {$lpn->codigo()} no pertenece al cliente seleccionado.");
+            if (!in_array($lpn->clienteId(), $elegidos, true)) {
+                throw new ValidationException("El LPN {$lpn->codigo()} no pertenece a los clientes seleccionados.");
             }
 
             $origenes[] = $lpn;
         }
 
-        $ordenId = $this->unitOfWork->run(function () use ($command, $tipo, $origenes) {
+        // Un cliente: la orden es suya. Varios: queda sin cliente (cada caja toma el de su contenido).
+        $deLosBultos = array_values(array_unique(array_map(static fn ($lpn) => $lpn->clienteId(), $origenes)));
+        $clienteOrden = count($deLosBultos) === 1 ? $deLosBultos[0] : null;
+        if ($clienteOrden === null && $command->clienteDestinoId !== null && $command->clienteDestinoId !== '') {
+            throw new ValidationException('Con varios clientes cada caja queda a nombre del cliente de lo que lleva: no se puede pasar las cajas a otro cliente.');
+        }
+
+        $ordenId = $this->unitOfWork->run(function () use ($command, $tipo, $origenes, $clienteOrden) {
             $orden = ReempaqueOrden::iniciar(
                 Uuid::generate(),
                 $tipo,
-                $command->clienteId,
+                $clienteOrden,
                 array_map(fn ($lpn) => $lpn->id(), $origenes),
                 $command->usuarioId,
                 $command->instrucciones,

@@ -39,6 +39,10 @@ final class CambiarClienteCajasHandler
             throw new ValidationException('La orden de reempaque esta cancelada.');
         }
 
+        if ($orden->clienteId() === null) {
+            throw new ValidationException('Este reempaque junta varios clientes: cada caja queda a nombre del cliente de lo que lleva.');
+        }
+
         $cliente = $this->clientes->findById($clienteId) ?? throw new ValidationException('Elija el cliente.');
 
         foreach ($orden->destinoLpnIds() as $cajaId) {

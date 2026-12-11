@@ -1,7 +1,8 @@
 <?php
 use App\Libraries\Csrf;
 /** @var array<int, \Courier\Cliente\Domain\Cliente> $clientes */
-/** @var \Courier\Cliente\Domain\Cliente|null $cliente */
+/** @var \Courier\Cliente\Domain\Cliente|null $cliente el unico elegido (null si ninguno o varios) */
+/** @var array<int, \Courier\Cliente\Domain\Cliente> $elegidos clientes elegidos */
 /**
  * @var array<int, array{cargaId: string, tracking: string, marca: ?string, proveedor: string, dias: int, bultos: int,
  *     etiquetas: int, listos: int, porEscanear: int, enOtraSalida: int, enReempaque: int, enCaja: int, peso: float, valor: float}> $cargas
@@ -27,7 +28,7 @@ $claseInput = 'w-full rounded-lg border border-zinc-300 bg-white text-black px-3
 <?php endif; ?>
 
 <?php // Que es un reempaque: abierto mientras no se ha elegido cliente; despues, plegado. ?>
-<details class="bg-white rounded-xl shadow-sm mb-6 group" <?= $cliente === null ? 'open' : '' ?>>
+<details class="bg-white rounded-xl shadow-sm mb-6 group" <?= $elegidos === [] ? 'open' : '' ?>>
     <summary class="cursor-pointer select-none px-6 py-4 font-semibold text-black flex items-center gap-2">
         <?= icon_small('box', 'w-4 h-4 text-violet-600') ?> ¿Que es un reempaque?
         <span class="text-sm font-normal text-zinc-500">· cambiar como vienen empacados los bultos de un cliente antes de despacharlos</span>
@@ -35,7 +36,7 @@ $claseInput = 'w-full rounded-lg border border-zinc-300 bg-white text-black px-3
     <div class="px-6 pb-6 space-y-5">
         <div class="grid gap-3 md:grid-cols-3">
             <?php foreach ([
-                ['1', 'Trafico ordena', 'Aqui: elige el cliente, sus cargas y que hay que hacer. Esos bultos quedan apartados ("En reempaque") y no pueden salir en una OS mientras tanto.'],
+                ['1', 'Trafico ordena', 'Aqui: elige el cliente (o varios), sus cargas y que hay que hacer. Esos bultos quedan apartados ("En reempaque") y no pueden salir en una OS mientras tanto.'],
                 ['2', 'Bodega decide y lo arma en la PDA', 'Bodega decide cuantas cajas o paletas arma, segun el tamano. En la app › Reempaque: abre una caja o paleta, escanea lo que mete, la cierra (sale su etiqueta LPN-R…) y abre otra si hace falta. Al final, Terminar.'],
                 ['3', 'La caja nueva se despacha', 'La caja aparece en Crear OS como "Caja reempacada", con lo que contiene. Rastreo de cada carga dice en que caja quedo cada bulto.'],
             ] as [$num, $titulo, $texto]): ?>
@@ -68,62 +69,82 @@ $claseInput = 'w-full rounded-lg border border-zinc-300 bg-white text-black px-3
     </div>
 </details>
 
+<?php $idsElegidos = array_map(static fn ($c) => $c->id(), $elegidos); ?>
 <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
-    <?= card_header('users', '1. Cliente', 'amber') ?>
-    <?php if ($cliente !== null): ?>
-        <div class="flex flex-wrap items-center gap-3">
-            <span class="inline-flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-300 px-4 py-2 font-semibold text-black"><?= htmlspecialchars($etiquetaCliente($cliente)) ?></span>
-            <a href="/reempaques" class="text-sm text-blue-700 underline">Cambiar cliente</a>
+    <?= card_header('users', '1. Clientes', 'amber') ?>
+    <?php if ($elegidos !== []): ?>
+        <div class="flex flex-wrap items-center gap-2 mb-2">
+            <?php foreach ($elegidos as $el): ?>
+                <span class="inline-flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-300 px-4 py-2 font-semibold text-black"><?= htmlspecialchars($etiquetaCliente($el)) ?></span>
+            <?php endforeach; ?>
         </div>
-    <?php elseif ($clientesConBultos === []): ?>
+        <?php if (count($elegidos) > 1): ?>
+            <p class="text-xs text-zinc-600 mb-2">Varios clientes en un reempaque: bodega arma <strong>cajas separadas por cliente</strong>; cada caja sale a nombre de su cliente, con su marca, su proveedor y su numeracion (1/N por carga).</p>
+        <?php endif; ?>
+    <?php endif; ?>
+    <?php if ($clientesConBultos === []): ?>
         <p class="text-sm text-zinc-500">Ningun cliente tiene bultos listos para reempacar (escaneados en bodega y libres).</p>
     <?php else: ?>
-        <p class="text-xs text-zinc-500 mb-2">Un reempaque es siempre de un solo cliente. Aqui salen solo los clientes con bultos listos para reempacar.</p>
-        <input type="search" id="reempaque-cliente-buscar" autocomplete="off" placeholder="Buscar cliente o marca..." class="<?= $claseInput ?> max-w-md mb-3">
-        <div class="max-h-96 overflow-y-auto border border-slate-200 rounded-lg">
-            <table class="w-full text-sm">
-                <thead class="sticky top-0 bg-slate-50">
-                    <tr class="text-left text-xs text-zinc-500 uppercase border-b border-slate-200">
-                        <th class="py-2 px-3">Cliente</th>
-                        <th class="py-2 px-3">Marcas</th>
-                        <th class="py-2 px-3 text-right">Cargas</th>
-                        <th class="py-2 px-3 text-right">Bultos listos</th>
-                        <th class="py-2 px-3"></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($clientesConBultos as $cb): $marcas = implode(', ', array_keys($cb['marcas'])); ?>
-                        <tr class="border-b border-slate-100 hover:bg-amber-50 cursor-pointer" data-cliente-fila data-buscar="<?= htmlspecialchars(mb_strtolower($cb['nombre'] . ' ' . $marcas)) ?>"
-                            onclick="location.href='/reempaques?cliente_id=<?= htmlspecialchars(rawurlencode($cb['id'])) ?>'">
-                            <td class="py-2 px-3 font-medium text-black"><?= htmlspecialchars($cb['nombre']) ?></td>
-                            <td class="py-2 px-3 text-zinc-600"><?= htmlspecialchars($marcas !== '' ? $marcas : '—') ?></td>
-                            <td class="py-2 px-3 text-right"><?= $cb['cargas'] ?></td>
-                            <td class="py-2 px-3 text-right font-semibold"><?= $n($cb['bultos']) ?></td>
-                            <td class="py-2 px-3 text-right"><span class="text-amber-700 font-medium">Elegir →</span></td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
+        <details <?= $elegidos === [] ? 'open' : '' ?>>
+            <summary class="cursor-pointer select-none text-sm text-blue-700 underline mb-2 <?= $elegidos === [] ? 'hidden' : '' ?>">Cambiar o agregar clientes</summary>
+            <form method="get" action="/reempaques" id="form-clientes">
+                <p class="text-xs text-zinc-500 mb-2">Marque uno o varios clientes y pulse "Ver cargas". Aqui salen solo los clientes con bultos listos para reempacar.</p>
+                <div class="flex flex-wrap items-center gap-3 mb-3">
+                    <input type="search" id="reempaque-cliente-buscar" autocomplete="off" placeholder="Buscar cliente o marca..." class="<?= $claseInput ?> max-w-md">
+                    <button type="submit" id="reempaque-ver-cargas" disabled
+                            class="inline-flex items-center gap-2 bg-amber-500 text-black rounded-lg px-5 py-2 font-medium hover:bg-amber-400 transition disabled:opacity-40 disabled:cursor-not-allowed">
+                        Ver cargas (<span id="reempaque-n-clientes">0</span>)
+                    </button>
+                </div>
+                <div class="max-h-96 overflow-y-auto border border-slate-200 rounded-lg">
+                    <table class="w-full text-sm">
+                        <thead class="sticky top-0 bg-slate-50">
+                            <tr class="text-left text-xs text-zinc-500 uppercase border-b border-slate-200">
+                                <th class="py-2 px-3 w-8"></th>
+                                <th class="py-2 px-3">Cliente</th>
+                                <th class="py-2 px-3">Marcas</th>
+                                <th class="py-2 px-3 text-right">Cargas</th>
+                                <th class="py-2 px-3 text-right">Bultos listos</th>
+                            </tr>
+                        </thead>
+                        <tbody id="reempaque-clientes">
+                            <?php foreach ($clientesConBultos as $cb): $marcas = implode(', ', array_keys($cb['marcas'])); ?>
+                                <tr class="border-b border-slate-100 hover:bg-amber-50 cursor-pointer" data-cliente-fila data-buscar="<?= htmlspecialchars(mb_strtolower($cb['nombre'] . ' ' . $marcas)) ?>">
+                                    <td class="py-2 px-3"><input type="checkbox" name="cliente_id[]" value="<?= htmlspecialchars($cb['id']) ?>" class="reempaque-cliente-check rounded border-zinc-300 text-amber-500 focus:ring-amber-400"
+                                        <?= in_array($cb['id'], $idsElegidos, true) ? 'checked' : '' ?>></td>
+                                    <td class="py-2 px-3 font-medium text-black"><?= htmlspecialchars($cb['nombre']) ?></td>
+                                    <td class="py-2 px-3 text-zinc-600"><?= htmlspecialchars($marcas !== '' ? $marcas : '—') ?></td>
+                                    <td class="py-2 px-3 text-right"><?= $cb['cargas'] ?></td>
+                                    <td class="py-2 px-3 text-right font-semibold"><?= $n($cb['bultos']) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </form>
+        </details>
     <?php endif; ?>
 </div>
 
-<?php if ($cliente !== null): ?>
+<?php if ($elegidos !== []): $varios = count($elegidos) > 1; ?>
 <form method="post" action="/reempaques" id="form-reempaque">
     <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Csrf::token()) ?>">
-    <input type="hidden" name="cliente_id" value="<?= htmlspecialchars($cliente->id()) ?>">
+    <?php foreach ($idsElegidos as $idEl): ?>
+        <input type="hidden" name="cliente_id[]" value="<?= htmlspecialchars($idEl) ?>">
+    <?php endforeach; ?>
 
     <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
         <?= card_header('box', '2. Cargas a reempacar', 'amber') ?>
         <p class="text-xs text-zinc-500 mb-4">Entran los bultos ya escaneados en bodega de cada carga marcada. Las cargas en gris todavia no se pueden reempacar.</p>
         <?php if ($cargas === []): ?>
-            <p class="text-sm text-zinc-500">Este cliente no tiene cargas en bodega.</p>
+            <p class="text-sm text-zinc-500"><?= $varios ? 'Estos clientes no tienen' : 'Este cliente no tiene' ?> cargas en bodega.</p>
         <?php else: ?>
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead>
                         <tr class="text-left text-xs text-zinc-500 uppercase border-b border-slate-200">
                             <th class="py-2 pr-3 w-8"></th>
+                            <?php if ($varios): ?><th class="py-2 pr-3">Cliente</th><?php endif; ?>
                             <th class="py-2 pr-3">Tracking</th>
                             <th class="py-2 pr-3">Marca</th>
                             <th class="py-2 pr-3">Compania</th>
@@ -141,6 +162,7 @@ $claseInput = 'w-full rounded-lg border border-zinc-300 bg-white text-black px-3
                                            class="reempaque-check rounded border-zinc-300 text-amber-500 focus:ring-amber-400 disabled:opacity-30"
                                            <?= $puede ? '' : 'disabled' ?> <?= $puede && in_array($c['cargaId'], $seleccionadas, true) ? 'checked' : '' ?>>
                                 </td>
+                                <?php if ($varios): ?><td class="py-2 pr-3 font-medium"><?= htmlspecialchars((string) $c['cliente']) ?></td><?php endif; ?>
                                 <td class="py-2 pr-3 font-mono <?= $puede ? 'text-black' : '' ?>"><?= htmlspecialchars($c['tracking']) ?></td>
                                 <td class="py-2 pr-3"><?= htmlspecialchars($c['marca'] ?? '—') ?></td>
                                 <td class="py-2 pr-3"><?= htmlspecialchars($c['proveedor']) ?></td>
@@ -192,6 +214,7 @@ $claseInput = 'w-full rounded-lg border border-zinc-300 bg-white text-black px-3
                   class="<?= $claseInput ?>"><?= htmlspecialchars($instrucciones) ?></textarea>
     </div>
 
+    <?php if ($cliente !== null): ?>
     <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
         <?= card_header('users', '4. A nombre de que cliente salen las cajas', 'amber') ?>
         <?php $destinoElegido = (string) ($_POST['cliente_destino_id'] ?? ''); ?>
@@ -204,6 +227,7 @@ $claseInput = 'w-full rounded-lg border border-zinc-300 bg-white text-black px-3
         </select>
         <p class="text-xs text-zinc-500 mb-4">Si la mercancia sale a nombre de otro cliente, elijalo aqui: <strong>las cargas siguen a nombre de su cliente</strong> (sus facturas no cambian) y solo las cajas nuevas, con las que se arma la salida, quedan a nombre del otro.</p>
     </div>
+    <?php endif; ?>
 
     <div class="sticky bottom-0 z-20 bg-white rounded-xl border border-slate-200 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
         <div class="px-6 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -219,16 +243,36 @@ $claseInput = 'w-full rounded-lg border border-zinc-300 bg-white text-black px-3
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    // Buscar en la lista de clientes (elegir uno recarga la pagina con sus cargas).
+    // Buscar y marcar clientes (uno o varios); "Ver cargas" recarga con los marcados.
     var buscador = document.getElementById('reempaque-cliente-buscar');
-    if (buscador) {
+    var tablaClientes = document.getElementById('reempaque-clientes');
+    if (buscador && tablaClientes) {
+        var contarClientes = function () {
+            var n = tablaClientes.querySelectorAll('.reempaque-cliente-check:checked').length;
+            document.getElementById('reempaque-n-clientes').textContent = n;
+            document.getElementById('reempaque-ver-cargas').disabled = n === 0;
+            tablaClientes.querySelectorAll('tr').forEach(function (fila) {
+                fila.classList.toggle('bg-amber-100', fila.querySelector('.reempaque-cliente-check').checked);
+            });
+        };
         buscador.addEventListener('input', function () {
             var q = buscador.value.trim().toLowerCase();
             document.querySelectorAll('[data-cliente-fila]').forEach(function (fila) {
                 fila.classList.toggle('hidden', q !== '' && fila.getAttribute('data-buscar').indexOf(q) === -1);
             });
         });
-        buscador.focus();
+        tablaClientes.addEventListener('click', function (evento) {
+            var fila = evento.target.closest('tr');
+            var check = fila ? fila.querySelector('.reempaque-cliente-check') : null;
+            if (check && evento.target !== check) {
+                check.checked = !check.checked;
+            }
+            contarClientes();
+        });
+        contarClientes();
+        if (!tablaClientes.closest('details') || tablaClientes.closest('details').open) {
+            buscador.focus();
+        }
     }
 
     var tbody = document.getElementById('reempaque-cargas');

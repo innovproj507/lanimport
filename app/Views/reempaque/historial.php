@@ -80,7 +80,12 @@ $estadoColores = ['pendiente' => 'amber', 'completado' => 'emerald', 'cancelado'
                         </td>
                         <td class="py-2 pr-4 text-zinc-700"><?= htmlspecialchars($orden->tipo()->label()) ?></td>
                         <td class="py-2 pr-4 text-zinc-700">
-                            <?= htmlspecialchars($mapaClientes[$orden->clienteId()] ?? '—') ?>
+                            <?php if ($orden->clienteId() === null): ?>
+                                <span class="text-xs font-semibold text-violet-700">Varios clientes:</span>
+                                <?= htmlspecialchars(implode(', ', $variosClientes[$orden->id()] ?? [])) ?>
+                            <?php else: ?>
+                                <?= htmlspecialchars($mapaClientes[$orden->clienteId()] ?? '—') ?>
+                            <?php endif; ?>
                             <?php if ($orden->clienteDestinoId() !== null): ?>
                                 <span class="block text-xs text-orange-700 font-medium">Cajas a nombre de: <?= htmlspecialchars($mapaClientes[$orden->clienteDestinoId()] ?? '—') ?></span>
                             <?php endif; ?>

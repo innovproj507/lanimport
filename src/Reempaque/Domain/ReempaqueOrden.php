@@ -23,7 +23,8 @@ final class ReempaqueOrden extends AggregateRoot
     public function __construct(
         private readonly Uuid $id,
         private readonly TipoReempaque $tipo,
-        private readonly string $clienteId,
+        // null = la orden junta cargas de varios clientes (cada caja va a nombre del de su contenido).
+        private readonly ?string $clienteId,
         private EstadoReempaqueOrden $estado,
         private readonly array $origenLpnIds,
         private array $cajas,
@@ -43,8 +44,11 @@ final class ReempaqueOrden extends AggregateRoot
         return $this->clienteDestinoId;
     }
 
-    /** Cliente de las cajas nuevas: el destino si cambia de cliente, si no el de las cargas. */
-    public function clienteCajas(): string
+    /**
+     * Cliente de las cajas nuevas: el destino si cambia de cliente, si no el de las cargas.
+     * null = varios clientes: cada caja queda a nombre del cliente de los bultos que lleva.
+     */
+    public function clienteCajas(): ?string
     {
         return $this->clienteDestinoId ?? $this->clienteId;
     }
@@ -53,7 +57,7 @@ final class ReempaqueOrden extends AggregateRoot
     public static function iniciar(
         Uuid $id,
         TipoReempaque $tipo,
-        string $clienteId,
+        ?string $clienteId,
         array $origenLpnIds,
         string $usuarioId,
         ?string $instrucciones = null,
@@ -259,7 +263,8 @@ final class ReempaqueOrden extends AggregateRoot
         return $this->tipo;
     }
 
-    public function clienteId(): string
+    /** null = varios clientes. */
+    public function clienteId(): ?string
     {
         return $this->clienteId;
     }
