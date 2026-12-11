@@ -882,7 +882,7 @@ final class CargaController extends BaseController
         }
     }
 
-    private const FACTURA_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+    private const FACTURA_EXTENSIONES = ['pdf', 'jpg', 'jpeg', 'png'];
     private const FACTURA_MAX_SIZE = 5 * 1024 * 1024;
 
     /** @return array{nombre_archivo: string, ruta_archivo: string}|null */
@@ -892,31 +892,15 @@ final class CargaController extends BaseController
             return null;
         }
 
-        if ($_FILES['factura_proveedor']['error'] !== UPLOAD_ERR_OK) {
-            throw new ValidationException('No se pudo subir la factura del proveedor.');
-        }
-
-        $size = (int) $_FILES['factura_proveedor']['size'];
-        $type = (string) $_FILES['factura_proveedor']['type'];
-
-        if ($size > self::FACTURA_MAX_SIZE) {
-            throw new ValidationException('La factura del proveedor no puede pesar mas de 5 MB.');
-        }
-
-        if (!in_array($type, self::FACTURA_MIME_TYPES, true)) {
-            throw new ValidationException('La factura del proveedor debe ser PDF, JPG o PNG.');
-        }
-
         /** @var CargaDocumentoStorage $storage */
         $storage = $this->container()->get(CargaDocumentoStorage::class);
 
-        return $storage->store([
-            'name' => (string) $_FILES['factura_proveedor']['name'],
-            'type' => $type,
-            'tmp_name' => (string) $_FILES['factura_proveedor']['tmp_name'],
-            'error' => (int) $_FILES['factura_proveedor']['error'],
-            'size' => $size,
-        ]);
+        try {
+            // La validacion (extension, tipo real, tamano) y el nombre generado viven en ArchivoSubido.
+            return $storage->store($_FILES['factura_proveedor'], self::FACTURA_EXTENSIONES, self::FACTURA_MAX_SIZE);
+        } catch (ValidationException $e) {
+            throw new ValidationException('Factura del proveedor: ' . $e->getMessage());
+        }
     }
 
     /**
