@@ -28,6 +28,12 @@ final class ConsultarTrackingPorContenedorHandler implements QueryHandlerInterfa
 
         $cargas = $this->cargas->findByContenedor(new Contenedor($query->numeroContenedor));
 
+        $cargas = array_values(array_filter(
+            $cargas,
+            static fn ($carga) => ($query->soloClienteId === null || $carga->clienteId() === $query->soloClienteId)
+                && ($query->soloAduanero === null || $carga->aduanero()?->identificador() === $query->soloAduanero),
+        ));
+
         return array_map(
             fn ($carga) => ConsultarTrackingPorNumeroHandler::toView($carga, $this->historialRepository, $this->lpns),
             $cargas,

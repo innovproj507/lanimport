@@ -67,6 +67,12 @@ final class CargaApiController extends BaseApiController
             $cargas = $this->container()->get(CargaRepositoryInterface::class);
             $carga = $cargas->findById($id);
 
+            $ctx = \Config\Services::apiAuthContext();
+
+            if ($carga !== null && !\App\Libraries\AlcanceRastreo::permiteCarga($this->container(), $carga, $ctx->rol, $ctx->usuarioId)) {
+                $carga = null;
+            }
+
             if ($carga === null) {
                 throw new CargaNotFoundException("No se encontro la carga con id {$id}");
             }

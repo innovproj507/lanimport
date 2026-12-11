@@ -133,6 +133,14 @@ final class PdoLpnRepository implements LpnRepositoryInterface
         return ((int) $stmt->fetchColumn()) > 0;
     }
 
+    public function existeEnBodega(string $cargaId, string $bodegaId): bool
+    {
+        $stmt = $this->connection->prepare('SELECT EXISTS(SELECT 1 FROM lpns WHERE carga_id = :carga_id AND bodega_id = :bodega_id)');
+        $stmt->execute([':carga_id' => $cargaId, ':bodega_id' => $bodegaId]);
+
+        return ((int) $stmt->fetchColumn()) === 1;
+    }
+
     public function deleteByCargaId(string $cargaId): void
     {
         $stmt = $this->connection->prepare('DELETE FROM lpns WHERE carga_id = :carga_id');
