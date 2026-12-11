@@ -91,8 +91,19 @@ foreach ($sinEmpacar as $id) {
 </div>
 
 <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
-    <h2 class="font-semibold text-black mb-1">Cajas y paletas nuevas</h2>
-    <p class="text-xs text-zinc-500 mb-4">Al cerrar una caja en la PDA se genera su etiqueta: imprimala aqui y peguela en la caja.</p>
+    <?php $cajasCerradas = count(array_filter($orden->cajas(), static fn (array $c) => $c['cerrada'])); ?>
+    <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+        <div>
+            <h2 class="font-semibold text-black mb-1">Cajas y paletas nuevas</h2>
+            <p class="text-xs text-zinc-500">Al cerrar una caja en la PDA se genera su etiqueta: imprimala aqui y peguela en la caja.</p>
+        </div>
+        <?php if (puede_imprimir() && $cajasCerradas > 1): ?>
+            <button type="button" id="reempaque-imprimir-todas"
+                    class="inline-flex items-center gap-2 bg-violet-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-violet-700 transition disabled:opacity-60 disabled:cursor-wait">
+                <?= icon_small('printer') ?><span>Imprimir todas las etiquetas (<?= $cajasCerradas ?>)</span>
+            </button>
+        <?php endif; ?>
+    </div>
     <?php if ($orden->cajas() === []): ?>
         <p class="text-sm text-zinc-500">Bodega aun no ha abierto ninguna caja.</p>
     <?php else: ?>
@@ -269,6 +280,48 @@ document.addEventListener('click', function (evento) {
         alert(err && err.message ? err.message : String(err));
     });
 });
+
+// Todas las etiquetas de las cajas cerradas, una tras otra y en orden (caja 1, 2, 3...).
+(function () {
+    var todas = document.getElementById('reempaque-imprimir-todas');
+    if (!todas) {
+        return;
+    }
+    var texto = todas.querySelector('span');
+    var original = texto.textContent;
+
+    todas.addEventListener('click', function () {
+        var impresora = LocalPrint.getImpresoraEtiquetas();
+        if (!impresora) {
+            alert('Configure la impresora de etiquetas en Impresoras.');
+            return;
+        }
+        var rutas = Array.prototype.map.call(document.querySelectorAll('.reempaque-imprimir'), function (b) { return b.dataset.etiqueta; });
+        if (rutas.length === 0 || !confirm('Se imprimiran ' + rutas.length + ' etiquetas en ' + impresora + '. ¿Continuar?')) {
+            return;
+        }
+
+        todas.disabled = true;
+        var i = 0;
+        var siguiente = function () {
+            if (i >= rutas.length) {
+                texto.textContent = 'Listo: ' + rutas.length + ' etiquetas enviadas';
+                setTimeout(function () { texto.textContent = original; todas.disabled = false; }, 4000);
+                return;
+            }
+            texto.textContent = 'Imprimiendo ' + (i + 1) + ' de ' + rutas.length + '...';
+            LocalPrint.imprimirImagen(impresora, window.location.origin + rutas[i]).then(function () {
+                i++;
+                siguiente();
+            }).catch(function (err) {
+                alert('Se detuvo en la etiqueta ' + (i + 1) + ' de ' + rutas.length + ': ' + (err && err.message ? err.message : String(err)));
+                texto.textContent = original;
+                todas.disabled = false;
+            });
+        };
+        siguiente();
+    });
+})();
 </script>
 
 <?php require __DIR__ . '/../partials/footer.php'; ?>
