@@ -9,7 +9,7 @@ $rolActual = $_SESSION['usuario_rol'] ?? null;
 $nombreActual = $_SESSION['usuario_nombre'] ?? null;
 $puedeIngresar = in_array($rolActual, ['inventario', 'operaciones', 'bodega', 'gerente', 'admin'], true);
 $puedeGestionar = in_array($rolActual, ['inventario', 'operaciones', 'gerente', 'admin'], true);
-// Trafico (y gerencia/owner): navieras, reempaque y ordenar el contenedor. Inventario no.
+// Trafico (y gerencia/owner): navieras y ordenar el contenedor. Inventario no (reempaque si lo ordena).
 $esTrafico = in_array($rolActual, ['operaciones', 'gerente', 'admin'], true);
 $esAdminOGerente = in_array($rolActual, ['gerente', 'admin'], true);
 // Configuracion (usuarios, paises, correo, empresa...) es solo del Owner (rol admin).
@@ -87,7 +87,7 @@ require_once __DIR__ . '/view_helpers.php';
                         <?php endif; ?>
                         <?= nav_item('/salidas/historial', 'truck', 'Contenedor', $currentPath, false, 'text-orange-400') ?>
                         <?= nav_item('/devoluciones', 'truck', 'Devoluciones', $currentPath, false, 'text-orange-300') ?>
-                        <?= nav_item(!$esTrafico ? '/reempaques/historial' : '/reempaques', 'box', 'Reempaque', $currentPath, false, 'text-violet-400') ?>
+                        <?= nav_item(!$puedeGestionar ? '/reempaques/historial' : '/reempaques', 'box', 'Reempaque', $currentPath, false, 'text-violet-400') ?>
                     <?php endif; ?>
                     <?php if (!$esBodega): ?>
                         <?= nav_item('/tracking', 'search', 'Rastreo', $currentPath, false, 'text-cyan-400') ?>

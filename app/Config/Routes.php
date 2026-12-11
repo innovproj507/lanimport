@@ -264,9 +264,9 @@ $routes->get('salidas/(:segment)/orden-carga', 'SalidaController::ordenCarga/$1'
 $routes->get('salidas/(:segment)/reporte', 'SalidaController::reporte/$1', ['filter' => $imprimeFilter]);
 $routes->get('salidas/(:segment)/reporte/excel', 'SalidaController::reporteExcel/$1', ['filter' => $imprimeFilter]);
 
-// Reempaques: trafico (y gerencia/owner) ordena y cancela; bodega ve las ordenes y las ejecuta
+// Reempaques: inventario o trafico (y gerencia/owner) ordena y cancela; bodega ve las ordenes y las ejecuta
 // caja por caja en la app de bodega (/bodega/api/reempaques/*).
-$ordenaReempaque = ['auth', 'role:operaciones,gerente,admin'];
+$ordenaReempaque = ['auth', 'role:inventario,operaciones,gerente,admin'];
 $routes->get('reempaques/historial', 'ReempaqueController::historial', ['filter' => $bodegaFilter]);
 $routes->get('reempaques', 'ReempaqueController::index', ['filter' => $ordenaReempaque]);
 $routes->post('reempaques', 'ReempaqueController::store', ['filter' => $ordenaReempaque]);

@@ -16,7 +16,7 @@ $estados = [
 $estadoColores = ['pendiente' => 'amber', 'completado' => 'emerald', 'cancelado' => 'red'];
 ?>
 
-<?php if (in_array($_SESSION['usuario_rol'] ?? '', ['operaciones', 'gerente', 'admin'], true)): ?>
+<?php if (in_array($_SESSION['usuario_rol'] ?? '', ['inventario', 'operaciones', 'gerente', 'admin'], true)): ?>
 <div class="flex justify-end mb-4">
     <?= header_button('/reempaques', 'plus', 'Ordenar reempaque', 'amber') ?>
 </div>

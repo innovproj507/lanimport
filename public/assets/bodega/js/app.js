@@ -620,7 +620,7 @@
                 cabecera(orden.codigo + ' · ' + orden.tipo, '/reempaques')
                 + '<section class="tarjeta">'
                 + '  <p class="sub">' + esc(orden.cliente || '') + '</p>'
-                + (orden.instrucciones ? '  <p class="aviso aviso-ok">Trafico: ' + esc(orden.instrucciones) + '</p>' : '')
+                + (orden.instrucciones ? '  <p class="aviso aviso-ok">Instruccion: ' + esc(orden.instrucciones) + '</p>' : '')
                 // Bodega decide cuantas cajas/paletas arma: abre una, mete bultos, la cierra y abre otra si hace falta.
                 + '  <p class="sub">Usted decide cuantas cajas o paletas arma: abra una, escanee lo que mete, cierrela y abra otra si hace falta.'
                 + (orden.progreso.cajas > 0 ? ' Cajas cerradas: <strong>' + orden.progreso.cajas + '</strong>.' : '') + '</p>'
@@ -662,7 +662,9 @@
             function ejecutar(nombre, cuerpo, textoOk) {
                 return accion(nombre, cuerpo).then(function (r) {
                     window.Escaner.pitido(true);
-                    pintar(r.orden, typeof textoOk === 'function' ? textoOk(r.resultado) : textoOk, 'ok');
+                    // Bulto que ya iba en otra caja: se acepta (queda repartido) pero se avisa en amarillo por si fue un error.
+                    var repartido = r.resultado && r.resultado.repartidoEn && r.resultado.repartidoEn.length > 0;
+                    pintar(r.orden, typeof textoOk === 'function' ? textoOk(r.resultado) : textoOk, repartido ? 'advertencia' : 'ok');
                 }, function (error) {
                     aviso(avisoRep, error.message, 'error');
                     window.Escaner.pitido(false);
@@ -714,7 +716,12 @@
             if (abierta) {
                 campoEscaneo(document.getElementById('zona-escaneo'), function (codigo) {
                     return ejecutar('empacar', { codigo: codigo }, function (r) {
-                        return r.codigo + ' en la caja (' + r.enCaja + ') · ' + r.empacados + ' de ' + r.total + ' empacados';
+                        var texto = r.codigo + ' en la caja (' + r.enCaja + ') · ' + r.empacados + ' de ' + r.total + ' empacados';
+                        if (r.repartidoEn && r.repartidoEn.length > 0) {
+                            texto += ' · Ya iba en ' + r.repartidoEn.join(', ') + ': queda repartido en ' + (r.repartidoEn.length + 1)
+                                + ' cajas. Si fue un error, quitelo de esta caja.';
+                        }
+                        return texto;
                     });
                 }, 'Escanee cada bulto que mete en la caja');
             }

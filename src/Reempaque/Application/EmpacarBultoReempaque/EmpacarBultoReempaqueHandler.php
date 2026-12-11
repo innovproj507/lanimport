@@ -23,7 +23,7 @@ final class EmpacarBultoReempaqueHandler implements CommandHandlerInterface
     ) {
     }
 
-    /** @return array{codigo: string, empacados: int, total: int, enCaja: int} */
+    /** @return array{codigo: string, empacados: int, total: int, enCaja: int, repartidoEn: array<int, string>} */
     public function handle(CommandInterface $command): array
     {
         assert($command instanceof EmpacarBultoReempaqueCommand);
@@ -54,11 +54,22 @@ final class EmpacarBultoReempaqueHandler implements CommandHandlerInterface
         // Bultos distintos ya metidos en alguna caja (abierta o cerrada).
         $empacados = array_unique(array_merge(...array_values(array_column($orden->cajas(), 'contenido')) ?: [[]]));
 
+        // Bulto repartido: las otras cajas de la orden donde ya iba (para avisar en la PDA).
+        $repartidoEn = [];
+        if (!$command->quitar) {
+            foreach ($orden->cajas() as $destinoId => $caja) {
+                if ($destinoId !== $abierta && in_array($lpn->id(), $caja['contenido'], true)) {
+                    $repartidoEn[] = (string) ($this->lpns->findById($destinoId)?->codigo() ?? $destinoId);
+                }
+            }
+        }
+
         return [
             'codigo' => $codigo,
             'empacados' => count($empacados),
             'total' => count($orden->origenLpnIds()),
             'enCaja' => $abierta !== null ? count($orden->cajas()[$abierta]['contenido']) : 0,
+            'repartidoEn' => $repartidoEn,
         ];
     }
 }

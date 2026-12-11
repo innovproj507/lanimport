@@ -491,10 +491,12 @@ final class PdoSalidaOrdenRepository implements SalidaOrdenRepositoryInterface
 
     public function manifiesto(string $ordenId): array
     {
-        // Una fila por carga: los bultos son los LPN de esa carga que van en la salida; kilos,
-        // m3 y valor salen de las lineas de la carga, prorrateados si solo sale parte de sus bultos.
-        // En las lineas el peso, el valor y el cubicaje (p3) son totales de la linea.
-        // Las cajas reempacadas se abren (genealogia) hasta sus bultos originales, que son los que tienen carga.
+        // Una fila por carga (y cliente de lo que sale). Kilos, p3 y valor salen de las lineas de la
+        // carga (en las lineas son totales de la linea), prorrateados por la parte de la carga que sube.
+        // Las cajas reempacadas se abren (genealogia) hasta sus bultos originales, que son los que tienen carga:
+        // - un bulto original repartido en N cajas aporta 1/N por cada caja suya que sube (no se cuenta doble);
+        // - "bultos" son las unidades fisicas que suben (cajas): cada caja cuenta una vez, en la carga que
+        //   mas contenido tiene en ella. Si 10 bultos se reempacaron en 4 cajas, el manifiesto dice 4.
         $stmt = $this->connection->prepare(
             "WITH RECURSIVE contenido (raiz_id, lpn_id) AS (
                  SELECT sl.lpn_id, sl.lpn_id FROM salida_lineas sl WHERE sl.salida_orden_id = :orden
@@ -502,11 +504,24 @@ final class PdoSalidaOrdenRepository implements SalidaOrdenRepositoryInterface
                  SELECT x.raiz_id, g.lpn_origen_id FROM contenido x
                  JOIN lpns p ON p.id = x.lpn_id AND p.carga_id IS NULL
                  JOIN lpn_genealogia g ON g.lpn_destino_id = x.lpn_id
+             ),
+             originales AS (
+                 SELECT DISTINCT x.lpn_id FROM contenido x JOIN lpns o ON o.id = x.lpn_id AND o.carga_id IS NOT NULL
+             ),
+             -- Hacia abajo: en cuantas cajas finales quedo cada bulto original (1 si no se reempaco).
+             arbol (origen, nodo) AS (
+                 SELECT o.lpn_id, o.lpn_id FROM originales o
+                 UNION
+                 SELECT a.origen, g.lpn_destino_id FROM arbol a JOIN lpn_genealogia g ON g.lpn_origen_id = a.nodo
+             ),
+             partes AS (
+                 SELECT a.origen, COUNT(*) AS n FROM arbol a
+                 WHERE NOT EXISTS (SELECT 1 FROM lpn_genealogia g WHERE g.lpn_origen_id = a.nodo)
+                 GROUP BY a.origen
              )
-             SELECT ca.tracking_numero, ca.proveedor, ca.fecha_ingreso, ca.aduanero_nombre, c.nombre AS cliente_nombre,
-                    COUNT(*) AS bultos_salida,
+             SELECT x.raiz_id, ca.id AS carga_id, ca.tracking_numero, ca.proveedor, ca.fecha_ingreso, ca.aduanero_nombre,
+                    c.nombre AS cliente_nombre, l.marca, COALESCE(pa.n, 1) AS partes,
                     (SELECT COUNT(*) FROM lpns l2 WHERE l2.carga_id = ca.id) AS bultos_carga,
-                    GROUP_CONCAT(DISTINCT NULLIF(l.marca, '') ORDER BY l.marca SEPARATOR ', ') AS marcas,
                     t.kilos, t.valor, t.pies3, t.descripciones
              FROM contenido x
              JOIN lpns l ON l.id = x.lpn_id AND l.carga_id IS NOT NULL
@@ -514,27 +529,55 @@ final class PdoSalidaOrdenRepository implements SalidaOrdenRepositoryInterface
              -- Cliente de lo que sale: la caja reempacada (puede estar a nombre de otro cliente) o el bulto mismo.
              JOIN lpns raiz ON raiz.id = x.raiz_id
              JOIN clientes c ON c.id = raiz.cliente_id
+             LEFT JOIN partes pa ON pa.origen = l.id
              LEFT JOIN (
                  SELECT carga_id, SUM(peso) AS kilos, SUM(valor) AS valor,
                         SUM(COALESCE(cubicaje_p3, ancho * alto * largo * cantidad / 28316.846592)) AS pies3,
                         GROUP_CONCAT(DISTINCT NULLIF(descripcion, '') ORDER BY orden SEPARATOR ', ') AS descripciones
                  FROM carga_lineas GROUP BY carga_id
              ) t ON t.carga_id = ca.id
-             GROUP BY ca.id, ca.tracking_numero, ca.proveedor, ca.fecha_ingreso, ca.aduanero_nombre, c.nombre, t.kilos, t.valor, t.pies3, t.descripciones
-             ORDER BY ca.proveedor, ca.tracking_numero"
+             ORDER BY ca.proveedor, ca.tracking_numero, l.orden_en_carga"
         );
         $stmt->execute([':orden' => $ordenId]);
 
-        return array_map(static function (array $r): array {
-            $factor = (int) $r['bultos_carga'] > 0 ? (int) $r['bultos_salida'] / (int) $r['bultos_carga'] : 1.0;
+        $grupos = [];
+        $porCaja = []; // raiz => clave de grupo => parte de la carga que lleva esa caja
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $clave = $r['carga_id'] . '|' . $r['cliente_nombre'];
+            $parte = 1 / max(1, (int) $r['partes']);
+            $grupos[$clave] ??= ['fila' => $r, 'fraccion' => 0.0, 'marcas' => [], 'bultos' => 0];
+            $grupos[$clave]['fraccion'] += $parte;
+            if ($r['marca'] !== null && $r['marca'] !== '') {
+                $grupos[$clave]['marcas'][(string) $r['marca']] = true;
+            }
+            $porCaja[(string) $r['raiz_id']][$clave] = ($porCaja[(string) $r['raiz_id']][$clave] ?? 0) + $parte;
+        }
+
+        // Cada unidad fisica (caja o bulto) cuenta una vez: en la carga con mas contenido en ella
+        // (empate: la primera en el orden del manifiesto).
+        foreach ($porCaja as $partes) {
+            $elegida = null;
+            foreach ($partes as $clave => $parte) {
+                if ($elegida === null || $parte > $partes[$elegida] + 1e-9) {
+                    $elegida = $clave;
+                }
+            }
+            $grupos[$elegida]['bultos']++;
+        }
+
+        return array_values(array_map(static function (array $g): array {
+            $r = $g['fila'];
+            $factor = (int) $r['bultos_carga'] > 0 ? $g['fraccion'] / (int) $r['bultos_carga'] : 1.0;
+            $marcas = array_keys($g['marcas']);
+            sort($marcas);
 
             return [
                 'cliente' => (string) $r['cliente_nombre'],
-                'marca' => (string) ($r['marcas'] ?? ''),
+                'marca' => implode(', ', $marcas),
                 'compania' => $r['proveedor'] !== null ? (string) $r['proveedor'] : 'Reempaque',
                 'tracking' => $r['tracking_numero'] !== null ? (string) $r['tracking_numero'] : null,
-                'bultos' => (int) $r['bultos_salida'],
-                // Total de bultos de la carga: si es mayor que "bultos", la carga sale en parte.
+                'bultos' => $g['bultos'],
+                // Total de bultos originales de la carga.
                 'bultosCarga' => (int) $r['bultos_carga'],
                 'kilos' => round((float) $r['kilos'] * $factor, 2),
                 'm3' => round((float) $r['pies3'] * 0.028316846592 * $factor, 3),
@@ -544,7 +587,7 @@ final class PdoSalidaOrdenRepository implements SalidaOrdenRepositoryInterface
                 'aduanero' => (string) ($r['aduanero_nombre'] ?? ''),
                 'descripcion' => (string) ($r['descripciones'] ?? ''),
             ];
-        }, $stmt->fetchAll());
+        }, $grupos));
     }
 
     /** @return array<string, mixed>|null */

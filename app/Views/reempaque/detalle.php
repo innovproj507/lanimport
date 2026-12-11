@@ -13,7 +13,7 @@ require __DIR__ . '/../partials/header.php';
 $pendiente = $orden->estado()->value === 'pendiente';
 $progreso = $orden->progreso();
 $sinEmpacar = $orden->origenesSinEmpacar();
-$puedeOrdenar = in_array($_SESSION['usuario_rol'] ?? '', ['operaciones', 'gerente', 'admin'], true);
+$puedeOrdenar = in_array($_SESSION['usuario_rol'] ?? '', ['inventario', 'operaciones', 'gerente', 'admin'], true);
 $codigo = static fn (string $id): string => (string) ($lpnsPorId[$id]?->codigo() ?? '—');
 $estadoColores = ['pendiente' => 'amber', 'completado' => 'emerald', 'cancelado' => 'slate'];
 

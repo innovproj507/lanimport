@@ -174,8 +174,8 @@ $claseInput = 'w-full rounded-lg border border-zinc-300 bg-white text-black px-3
 
     <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
         <?= card_header('pencil', '3. Que tipo de trabajo es', 'amber') ?>
-        <p class="text-xs text-zinc-500 mb-3">Trafico indica que hacer; <strong>bodega decide cuantas cajas o paletas arma</strong> segun el tamano de la mercancia.</p>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+        <p class="text-xs text-zinc-500 mb-3">Inventario o trafico manda a reempacar; <strong>bodega decide en cuantas cajas o paletas</strong>: puede juntar varias en una, repartir una en varias, o ambas en la misma orden.</p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
             <?php foreach ($tipos as $i => $t): ?>
                 <label class="flex items-start gap-3 rounded-lg border border-zinc-300 p-3 cursor-pointer has-[:checked]:border-amber-500 has-[:checked]:bg-amber-50">
                     <input type="radio" name="tipo" value="<?= $t->value ?>" class="mt-1 text-amber-500 focus:ring-amber-400"
