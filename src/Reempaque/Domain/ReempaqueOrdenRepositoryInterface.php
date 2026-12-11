@@ -11,6 +11,12 @@ interface ReempaqueOrdenRepositoryInterface
     public function findById(string $id): ?ReempaqueOrden;
 
     /**
+     * Lee la orden bloqueando su fila (FOR UPDATE) hasta el commit: dos PDA sobre la misma orden se
+     * serializan. Llamar al empezar el UnitOfWork, antes de cualquier otra lectura.
+     */
+    public function findByIdParaActualizar(string $id): ?ReempaqueOrden;
+
+    /**
      * @param array{estado?: string, clienteId?: string} $filtros
      * @return array<int, ReempaqueOrden>
      */

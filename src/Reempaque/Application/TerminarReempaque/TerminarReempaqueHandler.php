@@ -67,15 +67,16 @@ final class TerminarReempaqueHandler implements CommandHandlerInterface
     {
         assert($command instanceof TerminarReempaqueCommand);
 
-        $orden = $this->ordenes->findById($command->reempaqueOrdenId);
+        // Con la orden bloqueada: dos PDA sobre la misma orden se hacen una despues de la otra.
+        $orden = $this->unitOfWork->run(function () use ($command) {
+            $orden = $this->ordenes->findByIdParaActualizar($command->reempaqueOrdenId);
 
-        if ($orden === null) {
-            throw new ReempaqueOrdenNotFoundException('Orden de reempaque no encontrada.');
-        }
+            if ($orden === null) {
+                throw new ReempaqueOrdenNotFoundException('Orden de reempaque no encontrada.');
+            }
 
-        $orden->terminar();
+            $orden->terminar();
 
-        $this->unitOfWork->run(function () use ($orden) {
             foreach ($orden->origenLpnIds() as $origenId) {
                 $lpn = $this->lpns->findById($origenId);
                 $lpn?->consumirPorReempaque();
@@ -93,6 +94,8 @@ final class TerminarReempaqueHandler implements CommandHandlerInterface
             }
 
             $this->ordenes->save($orden);
+
+            return $orden;
         });
 
         $this->dibujarEtiquetas($orden);

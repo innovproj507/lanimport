@@ -41,8 +41,11 @@ final class ConfirmarSalidaHandler implements CommandHandlerInterface
         $cargaIds = [];
 
         $this->unitOfWork->run(function () use ($orden, &$cargaIds) {
+            // Una sola consulta (con bloqueo de filas) en vez de un findById por bulto.
+            $bultos = $this->lpns->bloquearParaActualizar(array_map(static fn ($l) => $l->lpnId(), $orden->lineas()));
+
             foreach ($orden->lineas() as $linea) {
-                $lpn = $this->lpns->findById($linea->lpnId());
+                $lpn = $bultos[$linea->lpnId()] ?? null;
 
                 if ($lpn !== null) {
                     $lpn->confirmarSalida();

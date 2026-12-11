@@ -79,7 +79,11 @@ final class AjustarBultosCargaSalidaHandler implements CommandHandlerInterface
             );
         }
 
-        $this->unitOfWork->run(function () use ($orden, $sacadas, $agregar): void {
+        $this->unitOfWork->run(function () use ($orden, $sacadas, &$agregar): void {
+            // Los bultos que se anaden se bloquean y se revalidan: otro usuario pudo tomarlos antes.
+            $frescos = $this->lpns->bloquearDisponibles(array_map(static fn ($lpn) => $lpn->id(), $agregar));
+            $agregar = array_map(static fn ($lpn) => $frescos[$lpn->id()], $agregar);
+
             $this->ordenes->save($orden);
 
             foreach ($sacadas as $linea) {

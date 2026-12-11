@@ -70,6 +70,10 @@ final class CrearOrdenSalidaHandler implements CommandHandlerInterface
         $clienteId = $command->clienteId ?? (count($clientes) === 1 ? (string) array_key_first($clientes) : null);
 
         $ordenId = $this->unitOfWork->run(function () use ($command, $lpnsSeleccionados, $clienteId, $embarque) {
+            // Se bloquean los bultos y se vuelve a comprobar: otro usuario pudo tomarlos desde la primera lectura.
+            $frescos = $this->lpns->bloquearDisponibles(array_map(static fn ($lpn) => $lpn->id(), $lpnsSeleccionados));
+            $lpnsSeleccionados = array_map(static fn ($lpn) => $frescos[$lpn->id()], $lpnsSeleccionados);
+
             $lineas = array_map(
                 fn ($lpn) => new SalidaLinea($lpn->id(), (string) $lpn->codigo()),
                 $lpnsSeleccionados,

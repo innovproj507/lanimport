@@ -31,40 +31,43 @@ final class AbrirCajaReempaqueHandler implements CommandHandlerInterface
     {
         assert($command instanceof AbrirCajaReempaqueCommand);
 
-        $orden = $this->ordenes->findById($command->reempaqueOrdenId);
+        // Todo en la transaccion con la orden bloqueada: dos PDA sobre la misma orden se hacen una despues de la otra.
+        $caja = $this->unitOfWork->run(function () use ($command) {
+            $orden = $this->ordenes->findByIdParaActualizar($command->reempaqueOrdenId);
 
-        if ($orden === null) {
-            throw new ReempaqueOrdenNotFoundException('Orden de reempaque no encontrada.');
-        }
-
-        // Marca de la caja: la de sus bultos (si hay varias, la mas repetida).
-        $marcas = [];
-        foreach ($orden->origenLpnIds() as $origenId) {
-            $marca = $this->lpns->findById($origenId)?->marca();
-            if ($marca !== null && $marca !== '') {
-                $marcas[$marca] = ($marcas[$marca] ?? 0) + 1;
+            if ($orden === null) {
+                throw new ReempaqueOrdenNotFoundException('Orden de reempaque no encontrada.');
             }
-        }
-        arsort($marcas);
 
-        $prefijo = 'LPN-R' . substr((string) $orden->codigo(), -5) . '-';
-        $numero = count($orden->destinoLpnIds()) + 1;
-        while ($this->lpns->findByCodigo($prefijo . $numero) !== null) {
-            $numero++;
-        }
+            // Marca de la caja: la de sus bultos (si hay varias, la mas repetida).
+            $marcas = [];
+            foreach ($orden->origenLpnIds() as $origenId) {
+                $marca = $this->lpns->findById($origenId)?->marca();
+                if ($marca !== null && $marca !== '') {
+                    $marcas[$marca] = ($marcas[$marca] ?? 0) + 1;
+                }
+            }
+            arsort($marcas);
 
-        // La caja queda en la bodega de sus bultos. Cliente y marca son provisionales: al cerrarla
-        // toma los de lo que lleva (CerrarCajaReempaqueHandler), por si la orden junta varios.
-        $primero = $orden->origenLpnIds() !== [] ? $this->lpns->findById($orden->origenLpnIds()[0]) : null;
-        $caja = Lpn::abrirCajaReempaque(Uuid::generate(), $orden->clienteCajas() ?? (string) $primero?->clienteId(), $prefijo . $numero, array_key_first($marcas));
-        if ($primero !== null) {
-            $caja->asignarBodega($primero->bodegaId());
-        }
+            $prefijo = 'LPN-R' . substr((string) $orden->codigo(), -5) . '-';
+            $numero = count($orden->destinoLpnIds()) + 1;
+            while ($this->lpns->findByCodigo($prefijo . $numero) !== null) {
+                $numero++;
+            }
 
-        $this->unitOfWork->run(function () use ($orden, $caja) {
+            // La caja queda en la bodega de sus bultos. Cliente y marca son provisionales: al cerrarla
+            // toma los de lo que lleva (CerrarCajaReempaqueHandler), por si la orden junta varios.
+            $primero = $orden->origenLpnIds() !== [] ? $this->lpns->findById($orden->origenLpnIds()[0]) : null;
+            $caja = Lpn::abrirCajaReempaque(Uuid::generate(), $orden->clienteCajas() ?? (string) $primero?->clienteId(), $prefijo . $numero, array_key_first($marcas));
+            if ($primero !== null) {
+                $caja->asignarBodega($primero->bodegaId());
+            }
+
             $this->lpns->save($caja);
             $orden->abrirCaja($caja->id());
             $this->ordenes->save($orden);
+
+            return $caja;
         });
 
         return ['lpnId' => $caja->id(), 'codigo' => (string) $caja->codigo()];

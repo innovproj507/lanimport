@@ -33,48 +33,47 @@ final class CerrarCajaReempaqueHandler implements CommandHandlerInterface
     {
         assert($command instanceof CerrarCajaReempaqueCommand);
 
-        $orden = $this->ordenes->findById($command->reempaqueOrdenId);
+        // Todo en la transaccion con la orden bloqueada: dos PDA sobre la misma orden se hacen una despues de la otra.
+        return $this->unitOfWork->run(function () use ($command): array {
+            $orden = $this->ordenes->findByIdParaActualizar($command->reempaqueOrdenId);
 
-        if ($orden === null) {
-            throw new ReempaqueOrdenNotFoundException('Orden de reempaque no encontrada.');
-        }
+            if ($orden === null) {
+                throw new ReempaqueOrdenNotFoundException('Orden de reempaque no encontrada.');
+            }
 
-        if ($command->descartarVacia) {
-            $lpnId = $orden->descartarCajaVacia();
-            $codigo = (string) $this->lpns->findById($lpnId)?->codigo();
+            if ($command->descartarVacia) {
+                $lpnId = $orden->descartarCajaVacia();
+                $codigo = (string) $this->lpns->findById($lpnId)?->codigo();
 
-            $this->unitOfWork->run(function () use ($orden, $lpnId) {
                 $this->ordenes->save($orden);
                 $this->lpns->deleteById($lpnId);
-            });
 
-            return ['codigo' => $codigo, 'bultos' => 0, 'descartada' => true];
-        }
-
-        $lpnId = $orden->cerrarCaja();
-        $caja = $this->lpns->findById($lpnId);
-        $contenido = $orden->cajas()[$lpnId]['contenido'];
-        $bultos = count($contenido);
-
-        // Cliente y marca de la caja: los de lo que lleva (la marca mas repetida). Asi en un
-        // reempaque de varios clientes o marcas cada caja sale con los suyos.
-        $marcas = [];
-        $clienteContenido = null;
-        foreach ($contenido as $origenId) {
-            $origen = $this->lpns->findById($origenId);
-            if ($origen === null) {
-                continue;
+                return ['codigo' => $codigo, 'bultos' => 0, 'descartada' => true];
             }
-            $clienteContenido ??= $origen->clienteId();
-            if (($origen->marca() ?? '') !== '') {
-                $marcas[$origen->marca()] = ($marcas[$origen->marca()] ?? 0) + 1;
-            }
-        }
-        arsort($marcas);
-        $marca = $marcas !== [] ? (string) array_key_first($marcas) : $caja?->marca();
-        $cliente = $orden->clienteCajas() ?? $clienteContenido ?? $caja?->clienteId();
 
-        $this->unitOfWork->run(function () use ($orden, $caja, $marca, $cliente) {
+            $lpnId = $orden->cerrarCaja();
+            $caja = $this->lpns->findById($lpnId);
+            $contenido = $orden->cajas()[$lpnId]['contenido'];
+            $bultos = count($contenido);
+
+            // Cliente y marca de la caja: los de lo que lleva (la marca mas repetida). Asi en un
+            // reempaque de varios clientes o marcas cada caja sale con los suyos.
+            $marcas = [];
+            $clienteContenido = null;
+            foreach ($contenido as $origenId) {
+                $origen = $this->lpns->findById($origenId);
+                if ($origen === null) {
+                    continue;
+                }
+                $clienteContenido ??= $origen->clienteId();
+                if (($origen->marca() ?? '') !== '') {
+                    $marcas[$origen->marca()] = ($marcas[$origen->marca()] ?? 0) + 1;
+                }
+            }
+            arsort($marcas);
+            $marca = $marcas !== [] ? (string) array_key_first($marcas) : $caja?->marca();
+            $cliente = $orden->clienteCajas() ?? $clienteContenido ?? $caja?->clienteId();
+
             $this->ordenes->save($orden);
 
             if ($caja !== null) {
@@ -86,8 +85,8 @@ final class CerrarCajaReempaqueHandler implements CommandHandlerInterface
                 $ruta = $this->etiquetas->generate((string) $caja->codigo(), $marca);
                 $this->etiquetaRepositorio->saveParaLpn($caja->id(), $ruta);
             }
-        });
 
-        return ['codigo' => (string) $caja?->codigo(), 'bultos' => $bultos, 'descartada' => false];
+            return ['codigo' => (string) $caja?->codigo(), 'bultos' => $bultos, 'descartada' => false];
+        });
     }
 }
