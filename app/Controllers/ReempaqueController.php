@@ -154,12 +154,12 @@ final class ReempaqueController extends BaseController
      * por defecto del formulario (descripcion y valor de las cargas originales).
      *
      * @param array<string, \Courier\Lpn\Domain\Lpn|null> $lpnsPorId
-     * @return array{generada: ?\Courier\Carga\Domain\Carga, descripcion: string, valor: float, tipoEnvio: string}
+     * @return array{generadas: array<int, \Courier\Carga\Domain\Carga>, descripcion: string, valor: float, tipoEnvio: string}
      */
     private function datosNuevoIngreso(\Courier\Reempaque\Domain\ReempaqueOrden $orden, array $lpnsPorId): array
     {
         $cargas = $this->container()->get(\Courier\Carga\Domain\CargaRepositoryInterface::class);
-        $generadaId = $this->container()->get(\Courier\Reempaque\Domain\ReempaqueOrdenRepositoryInterface::class)->cargaGenerada($orden->id());
+        $generadasIds = $this->container()->get(\Courier\Reempaque\Domain\ReempaqueOrdenRepositoryInterface::class)->cargasGeneradas($orden->id());
 
         $originales = [];
         foreach ($orden->origenLpnIds() as $id) {
@@ -180,7 +180,7 @@ final class ReempaqueController extends BaseController
         }
 
         return [
-            'generada' => $generadaId !== null ? $cargas->findById($generadaId) : null,
+            'generadas' => array_values(array_filter(array_map(static fn (string $id) => $cargas->findById($id), $generadasIds))),
             'descripcion' => implode(', ', array_filter(array_keys($descripciones))),
             'valor' => round($valor, 2),
             'tipoEnvio' => $tipoEnvio,
@@ -229,9 +229,18 @@ final class ReempaqueController extends BaseController
 
         unset($_SESSION['reempaque_ingreso_form']);
         // A la recepcion de la carga nueva: imprimir sus etiquetas (una por caja) y escanearlas.
-        $_SESSION['carga_aviso'] = ['tipo' => 'ok', 'texto' => "Nuevo ingreso {$r['tracking']} creado con las cajas del reempaque"
-            . ($r['reempacadas'] !== [] ? '; ' . implode(', ', $r['reempacadas']) . ' quedan como Reempacada' : '')
-            . '. Imprima las etiquetas, peguelas en las cajas y escanéelas en Recepcion.'];
+        $trackings = implode(', ', array_map(static fn ($g) => $g['tracking'] . ' (' . $g['cajas'] . ' caja' . ($g['cajas'] === 1 ? '' : 's') . ')', $r['generadas']));
+        $resto = ($r['reempacadas'] !== [] ? '; ' . implode(', ', $r['reempacadas']) . ' quedan como Reempacada' : '')
+            . '. Imprima las etiquetas, peguelas en las cajas y escanéelas en Recepcion.';
+
+        // Una sola carga nueva: a su recepcion. Varias (una por carga de origen): a la orden, que las lista.
+        if (count($r['generadas']) > 1) {
+            $_SESSION['reempaque_mensaje'] = 'Nuevos ingresos creados, uno por cada carga: ' . $trackings . $resto;
+
+            return redirect()->to('/reempaques/' . $id . '#nuevo-ingreso');
+        }
+
+        $_SESSION['carga_aviso'] = ['tipo' => 'ok', 'texto' => "Nuevo ingreso {$r['tracking']} creado con las cajas del reempaque" . $resto];
 
         return redirect()->to('/cargas/' . $r['cargaId']);
     }

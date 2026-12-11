@@ -110,6 +110,27 @@ final class PdoReempaqueOrdenRepository implements ReempaqueOrdenRepositoryInter
         return $id !== false && $id !== null ? (string) $id : null;
     }
 
+    public function cargasGeneradas(string $ordenId): array
+    {
+        $stmt = $this->connection->prepare(
+            "SELECT n.carga_id
+             FROM reempaque_lpns rl
+             JOIN lpn_genealogia g ON g.lpn_origen_id = rl.lpn_id AND g.reempaque_orden_id IS NULL
+             JOIN lpns n ON n.id = g.lpn_destino_id
+             WHERE rl.reempaque_orden_id = ? AND rl.rol = 'destino' AND n.carga_id IS NOT NULL
+             GROUP BY n.carga_id
+             ORDER BY MIN(n.created_at), MIN(n.codigo)"
+        );
+        $stmt->execute([$ordenId]);
+        $ids = array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+        if ($ids === [] && ($una = $this->cargaGenerada($ordenId)) !== null) {
+            $ids = [$una];
+        }
+
+        return $ids;
+    }
+
     public function registrarIngresoGenerado(string $ordenId, string $cargaId, array $cajaABulto): void
     {
         $this->connection->prepare('UPDATE reempaque_ordenes SET carga_generada_id = ? WHERE id = ?')->execute([$cargaId, $ordenId]);

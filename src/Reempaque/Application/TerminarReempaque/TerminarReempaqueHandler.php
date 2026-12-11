@@ -31,8 +31,8 @@ final class TerminarReempaqueHandler implements CommandHandlerInterface
 
     /**
      * Etiqueta de cada caja: marca, proveedor (de las cargas cuyos bultos lleva; varios con " / ")
-     * y su numero entre las cajas del reempaque ("1/4"), en el orden de su codigo
-     * (LPN-R00002-1, -2...). Mismo archivo, asi se reimprime desde la orden.
+     * y su numero entre las cajas de su carga de origen ("1/5"; CajasPorCarga), en el orden de su
+     * codigo (LPN-R00002-1, -2...). Mismo archivo, asi se reimprime desde la orden.
      */
     public function dibujarEtiquetas(\Courier\Reempaque\Domain\ReempaqueOrden $orden): void
     {
@@ -41,22 +41,24 @@ final class TerminarReempaqueHandler implements CommandHandlerInterface
         }
 
         $cajas = array_values(array_filter(array_map(fn ($id) => $this->lpns->findById($id), $orden->destinoLpnIds())));
-        usort($cajas, static fn ($a, $b) => strnatcmp((string) $a->codigo(), (string) $b->codigo()));
-        $total = count($cajas);
 
         $proveedorDeCarga = [];
-        foreach ($cajas as $i => $caja) {
-            try {
-                $proveedores = [];
-                foreach ($this->cargas !== null ? $this->lpns->cargasContenidas($caja->id()) : [] as $cargaId) {
-                    $proveedorDeCarga[$cargaId] ??= trim((string) $this->cargas->findById($cargaId)?->proveedor());
-                    $proveedores[] = $proveedorDeCarga[$cargaId];
-                }
-                $proveedor = implode(' / ', array_unique(array_filter($proveedores)));
+        // Cada carga de origen numera sus cajas (1/5...5/5), aunque el reempaque junte varias.
+        foreach (\Courier\Reempaque\Domain\CajasPorCarga::agrupar($cajas, $this->lpns) as $grupo) {
+            $total = count($grupo['cajas']);
+            foreach ($grupo['cajas'] as $i => $caja) {
+                try {
+                    $proveedores = [];
+                    foreach ($this->cargas !== null ? $this->lpns->cargasContenidas($caja->id()) : [] as $cargaId) {
+                        $proveedorDeCarga[$cargaId] ??= trim((string) $this->cargas->findById($cargaId)?->proveedor());
+                        $proveedores[] = $proveedorDeCarga[$cargaId];
+                    }
+                    $proveedor = implode(' / ', array_unique(array_filter($proveedores)));
 
-                $this->etiquetas->generate((string) $caja->codigo(), $caja->marca(), null, $proveedor !== '' ? $proveedor : null, $i + 1, $total, true, 0.35, 0.4);
-            } catch (\Throwable $e) {
-                error_log('Etiqueta de caja ' . $caja->codigo() . ': ' . $e->getMessage());
+                    $this->etiquetas->generate((string) $caja->codigo(), $caja->marca(), null, $proveedor !== '' ? $proveedor : null, $i + 1, $total, true, 0.35, 0.4);
+                } catch (\Throwable $e) {
+                    error_log('Etiqueta de caja ' . $caja->codigo() . ': ' . $e->getMessage());
+                }
             }
         }
     }

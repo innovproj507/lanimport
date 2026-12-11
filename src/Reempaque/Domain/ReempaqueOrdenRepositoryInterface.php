@@ -26,6 +26,14 @@ interface ReempaqueOrdenRepositoryInterface
     public function cargaGenerada(string $ordenId): ?string;
 
     /**
+     * Todas las cargas (nuevo ingreso) que se generaron con las cajas de esta orden: una por
+     * carga de origen, en el orden de sus etiquetas.
+     *
+     * @return array<int, string> ids de carga
+     */
+    public function cargasGeneradas(string $ordenId): array;
+
+    /**
      * Guarda el nuevo ingreso de la orden y enlaza cada caja con el bulto de la carga nueva
      * que la reemplaza (lpn_genealogia caja -> bulto, sin orden de reempaque).
      *

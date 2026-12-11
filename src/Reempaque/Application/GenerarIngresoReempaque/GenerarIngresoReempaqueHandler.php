@@ -21,10 +21,11 @@ use Courier\Shared\Domain\Exception\ValidationException;
 use Courier\Shared\Infrastructure\Persistence\UnitOfWork;
 
 /**
- * Nuevo ingreso de un reempaque terminado: las cajas armadas pasan a una carga nueva (tracking
+ * Nuevo ingreso de un reempaque terminado: las cajas armadas pasan a cargas nuevas (tracking
  * nuevo) con sus propias medidas (W, H, L, P3, peso), una linea por caja, p.ej. para aereo.
  *
- *  - La carga nueva es del cliente de las cajas, con los proveedores y el aduanero de las originales.
+ *  - Una carga nueva por cada carga de origen (CajasPorCarga): 412208 en 5 cajas -> su carga
+ *    nueva con etiquetas 1/5...5/5, su proveedor y su aduanero. Son del cliente de las cajas.
  *  - Se generan sus etiquetas (una por caja): se imprimen, se pegan y bodega las escanea en
  *    Recepcion como cualquier ingreso. Cada caja queda enlazada a su bulto nuevo (genealogia).
  *  - Las cargas originales cuyos bultos quedaron todos en las cajas pasan a "Reempacada": sus
@@ -46,7 +47,7 @@ final class GenerarIngresoReempaqueHandler
     ) {
     }
 
-    /** @return array{cargaId: string, tracking: string, reempacadas: array<int, string>} */
+    /** @return array{cargaId: string, tracking: string, generadas: array<int, array{cargaId: string, tracking: string, cajas: int, origen: array<int, string>}>, reempacadas: array<int, string>} */
     public function handle(GenerarIngresoReempaqueCommand $command): array
     {
         $orden = $this->ordenes->findById($command->ordenId) ?? throw new NotFoundException('Orden de reempaque no encontrada.');
@@ -99,76 +100,97 @@ final class GenerarIngresoReempaqueHandler
         }
         $originales = array_filter($originales);
 
-        $proveedores = array_values(array_unique(array_filter(array_map(static fn ($c) => trim($c->proveedor()), $originales))));
-        $aduanero = null;
-        foreach ($originales as $c) {
-            $aduanero ??= $c->aduanero();
-        }
-        $trackings = array_map(static fn ($c) => (string) $c->trackingNumero(), $originales);
-        $primera = reset($originales) ?: null;
-
+        // Valor de cada caja: el total repartido parejo; la ultima se lleva el redondeo.
         $n = count($cajas);
         $valorCaja = round($command->valorTotal / $n, 2);
-        $lineas = [];
-        foreach ($cajas as $i => $c) {
-            $m = $c['medidas'];
-            $lineas[] = [
-                'descripcion' => mb_substr($descripcion, 0, 190),
-                'unidadMedida' => 'caja',
-                'cantidad' => 1,
-                'ancho' => (float) $m['ancho'],
-                'alto' => (float) $m['alto'],
-                'largo' => (float) $m['largo'],
-                'peso' => (float) $m['peso'],
-                // El ultimo se lleva el redondeo para que la suma sea el valor total.
-                'valor' => $i === $n - 1 ? round($command->valorTotal - $valorCaja * ($n - 1), 2) : $valorCaja,
-                'marca' => $c['lpn']->marca(),
-                'cubicajePies' => $m['p3'] !== null && $m['p3'] > 0 ? (float) $m['p3'] : round($m['ancho'] * $m['alto'] * $m['largo'] / self::PIE3_CM, 4),
-            ];
+        $valorDe = [];
+        foreach (array_values($cajas) as $i => $c) {
+            $valorDe[$c['lpn']->id()] = $i === $n - 1 ? round($command->valorTotal - $valorCaja * ($n - 1), 2) : $valorCaja;
+        }
+        $medidasDe = [];
+        foreach ($cajas as $c) {
+            $medidasDe[$c['lpn']->id()] = $c['medidas'];
         }
 
-        $notas = trim("Nuevo ingreso del reempaque {$orden->codigo()}: " . $n . ' caja(s) con los bultos de ' . implode(', ', $trackings) . '.'
-            . ($command->notas !== null && trim($command->notas) !== '' ? "\n" . trim($command->notas) : ''));
-
-        $registro = $this->registrarCarga->handle(new RegistrarCargaCommand(
-            $orden->clienteCajas(),
-            $proveedores !== [] ? mb_substr(implode(' / ', $proveedores), 0, 190) : 'REEMPAQUE ' . $orden->codigo(),
-            count($proveedores) === 1 && $primera !== null ? $primera->proveedorIdentificador() : null,
-            $aduanero?->identificador(),
-            $aduanero?->nombre(),
-            null,
-            null,
-            [],
-            $command->usuarioId,
-            date('Y-m-d'),
-            $lineas,
-            $notas,
-            null,
-            null,
-            false, // aviso interno: no se le escribe al cliente por el reingreso
-            null,
-            $cajas[0]['lpn']->bodegaId(),
-            $tipoEnvio->value,
-        ));
-
-        // Una etiqueta por caja (lineas en el mismo orden que las cajas).
-        $this->generarLpns->handle(new GenerarLpnsParaCargaCommand($registro->cargaId, $command->usuarioId));
-        $nuevos = array_values($this->lpns->findByCargaId($registro->cargaId));
-
+        // Una carga nueva por cada carga de origen, con sus cajas: asi cada una numera sus
+        // etiquetas (1/5...) y lleva su proveedor y su marca.
+        $grupos = \Courier\Reempaque\Domain\CajasPorCarga::agrupar(array_map(static fn ($c) => $c['lpn'], $cajas), $this->lpns);
+        $generadas = [];
         $cajaABulto = [];
-        foreach ($cajas as $i => $c) {
-            if (isset($nuevos[$i])) {
-                $cajaABulto[$c['lpn']->id()] = $nuevos[$i]->id();
+        foreach ($grupos as $grupo) {
+            $deGrupo = array_values(array_filter(array_map(static fn ($id) => $originales[$id] ?? null, $grupo['cargas'])));
+            $proveedores = array_values(array_unique(array_filter(array_map(static fn ($c) => trim($c->proveedor()), $deGrupo))));
+            $aduanero = null;
+            foreach ($deGrupo as $c) {
+                $aduanero ??= $c->aduanero();
             }
+            $trackings = array_map(static fn ($c) => (string) $c->trackingNumero(), $deGrupo);
+            $primera = $deGrupo[0] ?? null;
+
+            $lineas = [];
+            foreach ($grupo['cajas'] as $caja) {
+                $m = $medidasDe[$caja->id()];
+                $lineas[] = [
+                    'descripcion' => mb_substr($descripcion, 0, 190),
+                    'unidadMedida' => 'caja',
+                    'cantidad' => 1,
+                    'ancho' => (float) $m['ancho'],
+                    'alto' => (float) $m['alto'],
+                    'largo' => (float) $m['largo'],
+                    'peso' => (float) $m['peso'],
+                    'valor' => $valorDe[$caja->id()],
+                    'marca' => $caja->marca(),
+                    'cubicajePies' => $m['p3'] !== null && $m['p3'] > 0 ? (float) $m['p3'] : round($m['ancho'] * $m['alto'] * $m['largo'] / self::PIE3_CM, 4),
+                ];
+            }
+            $nCajas = count($grupo['cajas']);
+
+            $notas = trim("Nuevo ingreso del reempaque {$orden->codigo()}: " . $nCajas . ' caja(s) con los bultos de ' . implode(', ', $trackings) . '.'
+                . ($command->notas !== null && trim($command->notas) !== '' ? "\n" . trim($command->notas) : ''));
+
+            $registro = $this->registrarCarga->handle(new RegistrarCargaCommand(
+                $orden->clienteCajas(),
+                $proveedores !== [] ? mb_substr(implode(' / ', $proveedores), 0, 190) : 'REEMPAQUE ' . $orden->codigo(),
+                count($proveedores) === 1 && $primera !== null ? $primera->proveedorIdentificador() : null,
+                $aduanero?->identificador(),
+                $aduanero?->nombre(),
+                null,
+                null,
+                [],
+                $command->usuarioId,
+                date('Y-m-d'),
+                $lineas,
+                $notas,
+                null,
+                null,
+                false, // aviso interno: no se le escribe al cliente por el reingreso
+                null,
+                $grupo['cajas'][0]->bodegaId(),
+                $tipoEnvio->value,
+            ));
+
+            // Una etiqueta por caja (lineas en el mismo orden que las cajas).
+            $this->generarLpns->handle(new GenerarLpnsParaCargaCommand($registro->cargaId, $command->usuarioId));
+            $nuevos = array_values($this->lpns->findByCargaId($registro->cargaId));
+            foreach ($grupo['cajas'] as $i => $caja) {
+                if (isset($nuevos[$i])) {
+                    $cajaABulto[$caja->id()] = $nuevos[$i]->id();
+                }
+            }
+
+            $generadas[] = ['cargaId' => $registro->cargaId, 'tracking' => $registro->trackingNumero, 'cajas' => $nCajas, 'origen' => $trackings];
         }
 
-        $reempacadas = $this->unitOfWork->run(function () use ($cajas, $orden, $registro, $cajaABulto, $originales, $command): array {
-            // Las cajas dejan de existir por si mismas: ahora son los bultos de la carga nueva.
+        $primeraGenerada = $generadas[0];
+        $listaTrackings = implode(', ', array_map(static fn ($g) => $g['tracking'], $generadas));
+
+        $reempacadas = $this->unitOfWork->run(function () use ($cajas, $orden, $primeraGenerada, $listaTrackings, $cajaABulto, $originales, $command): array {
+            // Las cajas dejan de existir por si mismas: ahora son los bultos de las cargas nuevas.
             foreach ($cajas as $c) {
                 $c['lpn']->consumirPorReempaque();
                 $this->lpns->save($c['lpn']);
             }
-            $this->ordenes->registrarIngresoGenerado($orden->id(), $registro->cargaId, $cajaABulto);
+            $this->ordenes->registrarIngresoGenerado($orden->id(), $primeraGenerada['cargaId'], $cajaABulto);
 
             // Originales que ya no tienen bultos propios en bodega: pasan a "Reempacada".
             $reempacadas = [];
@@ -178,7 +200,7 @@ final class GenerarIngresoReempaqueHandler
                     continue;
                 }
                 $antes = count($carga->historial());
-                $carga->marcarReempacada($command->usuarioId, "Reempacada en el nuevo ingreso {$registro->trackingNumero} ({$orden->codigo()})");
+                $carga->marcarReempacada($command->usuarioId, "Reempacada en el nuevo ingreso {$listaTrackings} ({$orden->codigo()})");
                 $this->cargas->save($carga);
                 foreach (array_slice($carga->historial(), $antes) as $entrada) {
                     $this->historial->append($carga->id(), $entrada);
@@ -189,9 +211,11 @@ final class GenerarIngresoReempaqueHandler
             return $reempacadas;
         });
 
-        $this->bitacora?->registrarPorLpns($orden->origenLpnIds(), 'reempaque', "{n} bulto(s) reempacados pasan al nuevo ingreso {$registro->trackingNumero} ({$orden->codigo()})");
-        $this->bitacora?->registrar($registro->cargaId, 'reempaque', "Nuevo ingreso del reempaque {$orden->codigo()}: {$n} caja(s) con los bultos de " . implode(', ', $trackings));
+        $this->bitacora?->registrarPorLpns($orden->origenLpnIds(), 'reempaque', "{n} bulto(s) reempacados pasan al nuevo ingreso {$listaTrackings} ({$orden->codigo()})");
+        foreach ($generadas as $g) {
+            $this->bitacora?->registrar($g['cargaId'], 'reempaque', "Nuevo ingreso del reempaque {$orden->codigo()}: {$g['cajas']} caja(s) con los bultos de " . implode(', ', $g['origen']));
+        }
 
-        return ['cargaId' => $registro->cargaId, 'tracking' => $registro->trackingNumero, 'reempacadas' => $reempacadas];
+        return ['cargaId' => $primeraGenerada['cargaId'], 'tracking' => $primeraGenerada['tracking'], 'generadas' => $generadas, 'reempacadas' => $reempacadas];
     }
 }

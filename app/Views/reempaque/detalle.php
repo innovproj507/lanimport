@@ -145,12 +145,14 @@ $formIngreso = $_SESSION['reempaque_ingreso_form'] ?? [];
 unset($_SESSION['reempaque_ingreso_form']);
 $valorForm = static fn (string $cajaId, string $campo): string => htmlspecialchars((string) ($formIngreso['caja'][$cajaId][$campo] ?? ''));
 ?>
-<?php if (!empty($ingreso['generada'])): $nueva = $ingreso['generada']; ?>
+<?php if (!empty($ingreso['generadas'])): ?>
     <div id="nuevo-ingreso" class="bg-violet-50 border border-violet-200 rounded-xl p-5 mb-6 flex flex-wrap items-center gap-3">
         <?= icon_small('box', 'w-5 h-5 text-violet-700') ?>
-        <p class="text-sm text-violet-900">Las cajas de este reempaque pasaron al nuevo ingreso
-            <a href="/cargas/<?= htmlspecialchars($nueva->id()) ?>" class="font-semibold underline"><?= htmlspecialchars((string) $nueva->trackingNumero()) ?></a>
-            (<?= htmlspecialchars($nueva->estado()->label()) ?>), con sus propias medidas.</p>
+        <p class="text-sm text-violet-900">Las cajas de este reempaque pasaron <?= count($ingreso['generadas']) > 1 ? 'a los nuevos ingresos (uno por cada carga)' : 'al nuevo ingreso' ?>
+            <?php foreach ($ingreso['generadas'] as $k => $nueva): ?><?= $k > 0 ? ', ' : '' ?>
+                <a href="/cargas/<?= htmlspecialchars($nueva->id()) ?>" class="font-semibold underline"><?= htmlspecialchars((string) $nueva->trackingNumero()) ?></a>
+                (<?= htmlspecialchars(trim($nueva->proveedor())) ?> · <?= count($nueva->lineas()) ?> caja<?= count($nueva->lineas()) === 1 ? '' : 's' ?> · <?= htmlspecialchars($nueva->estado()->label()) ?>)<?php endforeach; ?>,
+            con sus propias medidas.</p>
     </div>
 <?php elseif ($orden->estado()->value === 'completado' && $puedeIngreso && $orden->cajas() !== []): ?>
     <form id="nuevo-ingreso" method="post" action="/reempaques/<?= htmlspecialchars($orden->id()) ?>/nuevo-ingreso" class="bg-white rounded-xl shadow-sm p-6 mb-6 space-y-4"
@@ -158,7 +160,7 @@ $valorForm = static fn (string $cajaId, string $campo): string => htmlspecialcha
         <input type="hidden" name="_csrf" value="<?= htmlspecialchars(Csrf::token()) ?>">
         <div>
             <h2 class="font-semibold text-black">Nuevo ingreso con las medidas de las cajas</h2>
-            <p class="text-xs text-zinc-500 mt-1">Para enviar las cajas como una carga nueva (p.ej. aereo, sin paleta): se crea un tracking nuevo a nombre de
+            <p class="text-xs text-zinc-500 mt-1">Para enviar las cajas como carga nueva (p.ej. aereo, sin paleta): se crea un tracking nuevo por cada carga de origen (con sus cajas, su proveedor y etiquetas 1/N), a nombre de
                 <strong><?= htmlspecialchars(!empty($clienteCajas) ? $clienteCajas->nombreCompleto() : ($cliente?->nombreCompleto() ?? '—')) ?></strong>, una linea por caja con su ancho, alto, largo, peso y P3.
                 Las cargas originales que queden sin bultos pasan a "Reempacada" y la salida se arma con la carga nueva.</p>
         </div>
