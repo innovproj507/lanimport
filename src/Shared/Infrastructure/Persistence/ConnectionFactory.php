@@ -27,8 +27,19 @@ final class ConnectionFactory
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]);
+
+            // La sesion de MySQL usa la misma hora que PHP (NOW(), CURDATE() y lo que escribe PHP coinciden).
+            self::$instance->exec("SET time_zone = '" . self::offsetZonaHoraria() . "'");
         }
 
         return self::$instance;
+    }
+
+    /** Offset actual de APP_TIMEZONE como '+HH:MM' (no depende de las tablas de zonas de MySQL). */
+    public static function offsetZonaHoraria(): string
+    {
+        $zona = new \DateTimeZone(Config::get('APP_TIMEZONE', 'America/Panama'));
+
+        return (new \DateTimeImmutable('now', $zona))->format('P');
     }
 }

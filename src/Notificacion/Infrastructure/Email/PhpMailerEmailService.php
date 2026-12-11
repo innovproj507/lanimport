@@ -42,13 +42,25 @@ final class PhpMailerEmailService implements EmailServiceInterface, ProbadorSmtp
         } catch (PHPMailerException $e) {
             $this->ultimoError = $e->getMessage();
             $this->logger->error('Fallo al enviar email de notificacion', [
-                'to' => $to,
+                'to' => self::enmascarar($to),
                 'subject' => $subject,
                 'error' => $e->getMessage(),
             ]);
 
             return false;
         }
+    }
+
+    /** j***@dominio.com: util para soporte sin dejar el correo completo en el log. */
+    private static function enmascarar(string $email): string
+    {
+        $partes = explode('@', $email, 2);
+
+        if (count($partes) !== 2 || $partes[0] === '') {
+            return '***';
+        }
+
+        return mb_substr($partes[0], 0, 1) . '***@' . $partes[1];
     }
 
     public function enviarPrueba(string $destinatario): void

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Courier\Shared\Infrastructure\Logging;
 
 use Courier\Shared\Infrastructure\Config;
-use Monolog\Handler\StreamHandler;
+use Monolog\Handler\RotatingFileHandler;
 use Monolog\Level;
 use Monolog\Logger;
 
@@ -21,7 +21,7 @@ final class LoggerFactory
             $level = Level::fromName(strtoupper($levelName));
 
             $logger = new Logger($channel);
-            $logger->pushHandler(new StreamHandler($basePath . '/storage/logs/app.log', $level));
+            $logger->pushHandler(new RotatingFileHandler($basePath . '/storage/logs/app.log', 30, $level));
 
             self::$instance = $logger;
         }
