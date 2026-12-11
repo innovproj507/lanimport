@@ -63,7 +63,11 @@ final class CrearTrasladoHandler implements CommandHandlerInterface
             $command->nota,
         );
 
-        $this->unitOfWork->run(function () use ($traslado, $lpns): void {
+        $this->unitOfWork->run(function () use ($traslado, &$lpns): void {
+            // Bloqueo de filas y revalidacion de AVAILABLE dentro de la transaccion.
+            $frescos = $this->lpns->bloquearDisponibles(array_keys($lpns));
+            $lpns = array_map(static fn ($l) => $frescos[$l->id()], $lpns);
+
             $this->traslados->save($traslado);
 
             foreach ($lpns as $lpn) {

@@ -138,6 +138,19 @@ final class PdoSalidaOrdenRepository implements SalidaOrdenRepositoryInterface
         }
     }
 
+    public function guardarEscaneoLinea(string $ordenId, string $lpnId, ?DateTimeImmutable $escaneadoAt): void
+    {
+        $stmt = $this->connection->prepare(
+            'UPDATE salida_lineas SET escaneado = 1, escaneado_at = :at
+             WHERE salida_orden_id = :orden AND lpn_id = :lpn AND escaneado = 0'
+        );
+        $stmt->execute([
+            ':at' => ($escaneadoAt ?? new DateTimeImmutable())->format('Y-m-d H:i:s'),
+            ':orden' => $ordenId,
+            ':lpn' => $lpnId,
+        ]);
+    }
+
     public function findById(string $id): ?SalidaOrden
     {
         $row = $this->findHeader($id);

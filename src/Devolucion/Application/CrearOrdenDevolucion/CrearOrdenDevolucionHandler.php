@@ -38,9 +38,11 @@ final class CrearOrdenDevolucionHandler implements CommandHandlerInterface
         $id = (string) Uuid::generate();
 
         $lpns = $this->unitOfWork->run(function () use ($command, $id): array {
+            // Las filas se bloquean (FOR UPDATE) antes de revisar el estado: nadie mas puede tomarlas hasta el commit.
+            $bloqueados = $this->lpns->bloquearParaActualizar(array_map('strval', array_unique($command->lpnIds)));
             $lpns = [];
             foreach (array_unique($command->lpnIds) as $lpnId) {
-                $lpn = $this->lpns->findById((string) $lpnId) ?? throw new ValidationException('Uno de los bultos ya no existe. Recargue la pagina.');
+                $lpn = $bloqueados[(string) $lpnId] ?? throw new ValidationException('Uno de los bultos ya no existe. Recargue la pagina.');
 
                 if ($lpn->bodegaId() !== $command->bodegaId) {
                     throw new ValidationException("El bulto {$lpn->codigo()} esta en otra bodega.");

@@ -11,6 +11,12 @@ interface SalidaOrdenRepositoryInterface
     public function findById(string $id): ?SalidaOrden;
 
     /**
+     * Guarda SOLO el escaneo de una linea (escaneado=1 y su fecha), sin reescribir la cabecera ni las
+     * demas lineas. Un escaneo no cambia la cabecera de la orden. Un escaneo ya guardado no se desmarca.
+     */
+    public function guardarEscaneoLinea(string $ordenId, string $lpnId, ?\DateTimeImmutable $escaneadoAt): void;
+
+    /**
      * Nombres de los clientes que van en cada salida (una salida puede ser consolidada).
      *
      * @param array<int, string> $ordenIds

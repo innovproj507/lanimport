@@ -218,6 +218,15 @@ final class PdoReempaqueOrdenRepository implements ReempaqueOrdenRepositoryInter
         return $row !== null ? $this->hydrate($row) : null;
     }
 
+    public function findByIdParaActualizar(string $id): ?ReempaqueOrden
+    {
+        $stmt = $this->connection->prepare('SELECT * FROM reempaque_ordenes WHERE id = :id LIMIT 1' . ($this->connection->inTransaction() ? ' FOR UPDATE' : ''));
+        $stmt->execute([':id' => $id]);
+        $row = $stmt->fetch();
+
+        return $row ? $this->hydrate($row) : null;
+    }
+
     public function search(array $filtros): array
     {
         $where = [];

@@ -39,16 +39,8 @@ final class AgregarCargasSalidaHandler implements CommandHandlerInterface
         [$orden, $lpns] = $this->unitOfWork->run(function () use ($command): array {
             $orden = $this->ordenes->findById($command->ordenId) ?? throw new NotFoundException('Orden de salida no encontrada.');
 
-            $lpns = [];
-            foreach (array_unique($command->lpnIds) as $lpnId) {
-                $lpn = $this->lpns->findById($lpnId) ?? throw new ValidationException("No se encontro el LPN con id {$lpnId}.");
-
-                if ($lpn->estado() !== EstadoLpn::AVAILABLE) {
-                    throw new ValidationException("El LPN {$lpn->codigo()} ya no esta disponible (otra salida lo tomo o cambio de estado). Recargue la pagina.");
-                }
-
-                $lpns[] = $lpn;
-            }
+            // Bloqueo de filas y comprobacion de AVAILABLE dentro de la transaccion (ver bloquearDisponibles).
+            $lpns = array_values($this->lpns->bloquearDisponibles(array_map('strval', array_unique($command->lpnIds))));
 
             $orden->agregarLineas(
                 array_map(static fn ($lpn) => new SalidaLinea($lpn->id(), (string) $lpn->codigo()), $lpns),

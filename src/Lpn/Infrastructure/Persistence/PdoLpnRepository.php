@@ -8,6 +8,7 @@ use Courier\Carga\Domain\ValueObject\TrackingNumero;
 use Courier\Lpn\Domain\EstadoLpn;
 use Courier\Lpn\Domain\Lpn;
 use Courier\Lpn\Domain\LpnRepositoryInterface;
+use Courier\Shared\Domain\Exception\ValidationException;
 use Courier\Shared\Domain\ValueObject\Uuid;
 use DateTimeImmutable;
 use Courier\Shared\Domain\BodegaActivaInterface;
@@ -106,6 +107,45 @@ final class PdoLpnRepository implements LpnRepositoryInterface
         $row = $stmt->fetch();
 
         return $row ? $this->hydrate($row) : null;
+    }
+
+    public function bloquearParaActualizar(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('strval', $ids)));
+        sort($ids);
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $resultado = [];
+        // Por lotes y siempre en orden de id: dos transacciones que piden bultos en comun los bloquean en el mismo orden.
+        foreach (array_chunk($ids, 500) as $lote) {
+            $marcas = implode(',', array_fill(0, count($lote), '?'));
+            $stmt = $this->connection->prepare("SELECT * FROM lpns WHERE id IN ({$marcas}) ORDER BY id FOR UPDATE");
+            $stmt->execute($lote);
+
+            foreach ($stmt->fetchAll() as $row) {
+                $resultado[(string) $row['id']] = $this->hydrate($row);
+            }
+        }
+
+        return $resultado;
+    }
+
+    public function bloquearDisponibles(array $ids): array
+    {
+        $lpns = $this->bloquearParaActualizar($ids);
+
+        foreach (array_unique(array_map('strval', $ids)) as $id) {
+            $lpn = $lpns[$id] ?? throw new ValidationException('Uno de los bultos ya no existe. Recargue la pagina.');
+
+            if ($lpn->estado() !== EstadoLpn::AVAILABLE) {
+                throw new ValidationException("El bulto {$lpn->codigo()} ya lo tomo otra orden o cambio de estado ({$lpn->estado()->label()}); recargue la pagina.");
+            }
+        }
+
+        return $lpns;
     }
 
     public function findByCodigo(string $codigo): ?Lpn

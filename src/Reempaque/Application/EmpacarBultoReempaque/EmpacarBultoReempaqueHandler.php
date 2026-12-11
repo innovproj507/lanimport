@@ -28,28 +28,34 @@ final class EmpacarBultoReempaqueHandler implements CommandHandlerInterface
     {
         assert($command instanceof EmpacarBultoReempaqueCommand);
 
-        $orden = $this->ordenes->findById($command->reempaqueOrdenId);
+        // Todo en la transaccion con la orden bloqueada: dos PDA sobre la misma orden se hacen una despues de la otra
+        // (guardar reescribe la genealogia de la orden y un escaneo concurrente se perderia).
+        [$orden, $codigo, $lpn] = $this->unitOfWork->run(function () use ($command): array {
+            $orden = $this->ordenes->findByIdParaActualizar($command->reempaqueOrdenId);
 
-        if ($orden === null) {
-            throw new ReempaqueOrdenNotFoundException('Orden de reempaque no encontrada.');
-        }
+            if ($orden === null) {
+                throw new ReempaqueOrdenNotFoundException('Orden de reempaque no encontrada.');
+            }
 
-        // Mismo ajuste que la recepcion: el lector puede escribir el guion como apostrofo.
-        $codigo = ConfirmarRecepcionLpnHandler::normalizarCodigo($command->codigoEscaneado);
-        $lpn = $this->lpns->findByCodigo($codigo);
+            // Mismo ajuste que la recepcion: el lector puede escribir el guion como apostrofo.
+            $codigo = ConfirmarRecepcionLpnHandler::normalizarCodigo($command->codigoEscaneado);
+            $lpn = $this->lpns->findByCodigo($codigo);
 
-        if ($lpn === null) {
-            throw new NotFoundException("No se encontro ningun LPN con el codigo {$codigo}.");
-        }
+            if ($lpn === null) {
+                throw new NotFoundException("No se encontro ningun LPN con el codigo {$codigo}.");
+            }
 
-        if ($command->quitar) {
-            $orden->quitar($lpn->id());
-        } else {
-            $this->assertMismoCliente($orden, $lpn);
-            $orden->empacar($lpn->id());
-        }
+            if ($command->quitar) {
+                $orden->quitar($lpn->id());
+            } else {
+                $this->assertMismoCliente($orden, $lpn);
+                $orden->empacar($lpn->id());
+            }
 
-        $this->unitOfWork->run(fn () => $this->ordenes->save($orden));
+            $this->ordenes->save($orden);
+
+            return [$orden, $codigo, $lpn];
+        });
 
         $abierta = $orden->cajaAbierta();
         // Bultos distintos ya metidos en alguna caja (abierta o cerrada).

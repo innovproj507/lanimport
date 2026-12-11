@@ -76,7 +76,11 @@ final class IniciarReempaqueHandler implements CommandHandlerInterface
             throw new ValidationException('Con varios clientes cada caja queda a nombre del cliente de lo que lleva: no se puede pasar las cajas a otro cliente.');
         }
 
-        $ordenId = $this->unitOfWork->run(function () use ($command, $tipo, $origenes, $clienteOrden) {
+        $ordenId = $this->unitOfWork->run(function () use ($command, $tipo, &$origenes, $clienteOrden) {
+            // Se bloquean los bultos y se revalida AVAILABLE: otra orden pudo tomarlos desde la primera lectura.
+            $frescos = $this->lpns->bloquearDisponibles(array_map(static fn ($lpn) => $lpn->id(), $origenes));
+            $origenes = array_map(static fn ($lpn) => $frescos[$lpn->id()], $origenes);
+
             $orden = ReempaqueOrden::iniciar(
                 Uuid::generate(),
                 $tipo,

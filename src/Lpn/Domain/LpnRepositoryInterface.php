@@ -10,6 +10,24 @@ interface LpnRepositoryInterface
 
     public function findById(string $id): ?Lpn;
 
+    /**
+     * Bloquea las filas (SELECT ... FOR UPDATE, en orden de id para evitar deadlocks) y devuelve
+     * los bultos frescos, por id. Llamar dentro del UnitOfWork.
+     *
+     * @param array<int, string> $ids
+     * @return array<string, Lpn>
+     */
+    public function bloquearParaActualizar(array $ids): array;
+
+    /**
+     * Igual que bloquearParaActualizar() pero exige que todos sigan AVAILABLE: si otra orden ya
+     * tomo alguno lanza ValidationException. Llamar dentro del UnitOfWork, antes de cambiar el estado.
+     *
+     * @param array<int, string> $ids
+     * @return array<string, Lpn>
+     */
+    public function bloquearDisponibles(array $ids): array;
+
     public function findByCodigo(string $codigo): ?Lpn;
 
     /** @return array<int, Lpn> */

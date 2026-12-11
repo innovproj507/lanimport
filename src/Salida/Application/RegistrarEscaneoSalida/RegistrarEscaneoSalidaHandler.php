@@ -57,12 +57,13 @@ final class RegistrarEscaneoSalidaHandler implements CommandHandlerInterface
 
         $antes = $orden->progreso()['escaneadas'];
         $orden->registrarEscaneo($command->codigoEscaneado);
-        $this->ordenes->save($orden);
 
         // Solo un escaneo nuevo (no el mismo bulto leido dos veces). En Rastreo se agrupan por orden y dia.
+        // Un escaneo solo cambia esa linea: no se reescribe la orden entera (una DO grande eran cientos de sentencias).
         if ($orden->progreso()['escaneadas'] > $antes) {
             foreach ($orden->lineas() as $linea) {
                 if (strcasecmp($linea->codigoLpn(), trim($command->codigoEscaneado)) === 0) {
+                    $this->ordenes->guardarEscaneoLinea($orden->id(), $linea->lpnId(), $linea->escaneadoAt());
                     $this->bitacora?->registrarPorLpns([$linea->lpnId()], 'salida_escaneo', $orden->etiquetaDo(), $orden->id());
                 }
             }
