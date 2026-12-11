@@ -29,8 +29,9 @@ final class TrackingApiController extends BaseApiController
     public function byContenedor(string $numero): ResponseInterface
     {
         try {
+            [$soloClienteId, $soloAduanero] = AlcanceRastreo::filtros($this->container(), Services::apiAuthContext()->rol, Services::apiAuthContext()->usuarioId);
             $views = $this->container()->get(ConsultarTrackingPorContenedorHandler::class)
-                ->handle(new ConsultarTrackingPorContenedorQuery($numero));
+                ->handle(new ConsultarTrackingPorContenedorQuery($numero, $soloClienteId, $soloAduanero));
 
             return $this->success($views);
         } catch (Throwable $e) {

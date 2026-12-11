@@ -30,6 +30,8 @@ final class LpnController extends BaseController
 {
     public function showRecepcion(string $id): string
     {
+        $this->exigirCargaAccesible($id);
+
         $carga = $this->container()->get(CargaRepositoryInterface::class)->findById($id);
 
         if ($carga === null) {
@@ -83,6 +85,8 @@ final class LpnController extends BaseController
     /** Recibe todos los bultos pendientes de la carga sin escanearlos, con el motivo (queda en la bitacora). */
     public function recibirSinEscaneo(string $id): RedirectResponse
     {
+        $this->exigirCargaAccesible($id);
+
         $volver = '/cargas/' . rawurlencode($id) . '/recepcion';
 
         if (!Csrf::verify($this->request->getPost('_csrf'))) {
@@ -108,6 +112,8 @@ final class LpnController extends BaseController
     /** Una tanda de imagenes de etiquetas pendientes (cargas grandes): la pantalla repite hasta faltan = 0. */
     public function generarImagenes(string $id): ResponseInterface
     {
+        $this->exigirCargaAccesible($id);
+
         if (!Csrf::verify($this->request->getPost('_csrf'))) {
             return $this->response->setStatusCode(419, 'Page Expired')->setJSON([
                 'success' => false,
@@ -153,6 +159,8 @@ final class LpnController extends BaseController
     /** Escaneo desde la pantalla de una carga: el LPN debe ser de esa carga. */
     public function confirmarRecepcion(string $id): ResponseInterface
     {
+        $this->exigirCargaAccesible($id);
+
         return $this->confirmar($id);
     }
 

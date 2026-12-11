@@ -35,6 +35,28 @@ final class AlcanceRastreo
         return new ConsultarTrackingPorNumeroQuery($numero);
     }
 
+    /**
+     * Filtros de alcance del usuario: [soloClienteId, soloAduanero]. Ambos null = personal interno.
+     * Un cliente/aduanero sin ficha vinculada recibe un valor que no coincide con nada.
+     *
+     * @return array{0: ?string, 1: ?string}
+     */
+    public static function filtros(Container $container, ?string $rol, ?string $usuarioId): array
+    {
+        $q = self::query($container, '', $rol, $usuarioId);
+
+        return [$q->soloClienteId, $q->soloAduanero];
+    }
+
+    /** La carga entra en el alcance del usuario (interno: siempre). */
+    public static function permiteCarga(Container $container, \Courier\Carga\Domain\Carga $carga, ?string $rol, ?string $usuarioId): bool
+    {
+        [$clienteId, $aduanero] = self::filtros($container, $rol, $usuarioId);
+
+        return ($clienteId === null || $carga->clienteId() === $clienteId)
+            && ($aduanero === null || $carga->aduanero()?->identificador() === $aduanero);
+    }
+
     /** Clientes y aduaneros tienen el rastreo limitado a lo suyo. */
     public static function limitado(?string $rol): bool
     {

@@ -17,6 +17,9 @@ interface LpnRepositoryInterface
 
     public function existsLpnsParaCarga(string $cargaId): bool;
 
+    /** Si la carga tiene algun bulto ahora mismo en esa bodega (consulta EXISTS, sin cargar los LPN). */
+    public function existeEnBodega(string $cargaId, string $bodegaId): bool;
+
     public function deleteByCargaId(string $cargaId): void;
 
     /**

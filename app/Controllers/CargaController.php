@@ -11,6 +11,7 @@ use CodeIgniter\HTTP\ResponseInterface;
 use Courier\Aduanero\Application\ListarAduaneros\ListarAduanerosHandler;
 use Courier\Aduanero\Application\ListarAduaneros\ListarAduanerosQuery;
 use Courier\Aduanero\Domain\AduaneroRepositoryInterface;
+use App\Libraries\AlcanceRastreo;
 use Courier\Auth\Infrastructure\Security\SessionManager;
 use Courier\Carga\Application\ActualizarDatosCarga\ActualizarDatosCargaCommand;
 use Courier\Carga\Application\ActualizarDatosCarga\ActualizarDatosCargaHandler;
@@ -160,6 +161,8 @@ final class CargaController extends BaseController
     /** Comprobante de recepcion imprimible (con espacios para firmas) de una carga. */
     public function comprobante(string $id): string
     {
+        $this->exigirCargaAccesible($id);
+
         $carga = $this->container()->get(CargaRepositoryInterface::class)->findById($id);
 
         if ($carga === null) {
@@ -395,8 +398,21 @@ final class CargaController extends BaseController
         return $nombresClientes;
     }
 
-    public function showDetalle(string $id): string
+    public function showDetalle(string $id): string|RedirectResponse
     {
+        $rol = $_SESSION['usuario_rol'] ?? null;
+
+        // Cliente y aduanero no abren el detalle interno: van al rastreo de su carga (solo si es suya) o 404.
+        if (AlcanceRastreo::limitado($rol)) {
+            $carga = $this->container()->get(CargaRepositoryInterface::class)->findById($id);
+
+            if ($carga === null || !AlcanceRastreo::permiteCarga($this->container(), $carga, $rol, $_SESSION['usuario_id'] ?? null)) {
+                throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound('Carga no encontrada.');
+            }
+
+            return redirect()->to('/tracking?numero=' . rawurlencode((string) $carga->trackingNumero()));
+        }
+
         return $this->renderDetalle($id, null);
     }
 
@@ -491,6 +507,8 @@ final class CargaController extends BaseController
     /** Reenvia al cliente el correo de "su carga ingreso a bodega" (p.ej. tras corregir el SMTP). */
     public function reenviarCorreo(string $id): RedirectResponse|string
     {
+        $this->exigirCargaAccesible($id);
+
         if (!Csrf::verify($this->request->getPost('_csrf'))) {
             return redirect()->to('/cargas/' . $id);
         }
@@ -532,6 +550,8 @@ final class CargaController extends BaseController
      */
     public function avisarWhatsapp(string $id, string $tipo): RedirectResponse|string
     {
+        $this->exigirCargaAccesible($id);
+
         if (!Csrf::verify($this->request->getPost('_csrf'))) {
             return redirect()->to('/cargas/' . $id);
         }
@@ -687,6 +707,8 @@ final class CargaController extends BaseController
      */
     public function eliminar(string $id): RedirectResponse
     {
+        $this->exigirCargaAccesible($id);
+
         $volver = (string) $this->request->getPost('volver') === '/cargas/historial' ? '/cargas/historial' : '/cargas/ingreso';
 
         if (!Csrf::verify($this->request->getPost('_csrf'))) {
@@ -734,6 +756,8 @@ final class CargaController extends BaseController
 
     public function showEditForm(string $id): string
     {
+        $this->exigirCargaAccesible($id);
+
         /** @var CargaRepositoryInterface $cargas */
         $cargas = $this->container()->get(CargaRepositoryInterface::class);
         $carga = $cargas->findById($id);
@@ -768,6 +792,8 @@ final class CargaController extends BaseController
 
     public function update(string $id): RedirectResponse|string
     {
+        $this->exigirCargaAccesible($id);
+
         if (!Csrf::verify($this->request->getPost('_csrf'))) {
             return redirect()->to('/cargas/' . $id . '/editar');
         }
@@ -838,6 +864,8 @@ final class CargaController extends BaseController
 
     public function generarLpns(string $id): RedirectResponse
     {
+        $this->exigirCargaAccesible($id);
+
         if (!Csrf::verify($this->request->getPost('_csrf'))) {
             return redirect()->to('/cargas/' . $id);
         }
@@ -864,6 +892,8 @@ final class CargaController extends BaseController
 
     public function eliminarLpns(string $id): RedirectResponse|string
     {
+        $this->exigirCargaAccesible($id);
+
         if (!Csrf::verify($this->request->getPost('_csrf'))) {
             return $this->renderDetalle($id, 'Sesion expirada, por favor intente de nuevo.');
         }

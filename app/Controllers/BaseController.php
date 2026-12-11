@@ -77,13 +77,23 @@ abstract class BaseController extends Controller
             return true;
         }
 
-        foreach ($this->container()->get(\Courier\Lpn\Domain\LpnRepositoryInterface::class)->findByCargaId($carga->id()) as $lpn) {
-            if ($lpn->bodegaId() === $fija) {
-                return true;
-            }
-        }
+        return $this->container()->get(\Courier\Lpn\Domain\LpnRepositoryInterface::class)->existeEnBodega($carga->id(), $fija);
+    }
 
-        return false;
+    /** 404 si la carga no existe o es de otra bodega (el codigo propio de cada accion sigue igual despues). */
+    protected function exigirCargaAccesible(string $id): void
+    {
+        if ($this->cargaAccesible($id) === null) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound('Carga no encontrada.');
+        }
+    }
+
+    /** Carga por id para las pantallas internas: null (-> 404) si no existe o es de otra bodega. */
+    protected function cargaAccesible(string $id): ?\Courier\Carga\Domain\Carga
+    {
+        $carga = $this->container()->get(\Courier\Carga\Domain\CargaRepositoryInterface::class)->findById($id);
+
+        return $carga !== null && $this->cargaDeMiBodega($carga) ? $carga : null;
     }
 
     /**

@@ -21,6 +21,15 @@ final class DashboardController extends BaseController
             return redirect()->to('/bodega');
         }
 
+        // Cliente y aduanero no ven datos globales: cada uno va a su inicio.
+        if ($sessionManager->currentRol() === 'cliente') {
+            return redirect()->to('/portal');
+        }
+
+        if ($sessionManager->currentRol() === 'aduanero') {
+            return redirect()->to('/tracking');
+        }
+
         $resumen = $this->container()->get(ObtenerResumenDashboardHandler::class)
             ->handle(new ObtenerResumenDashboardQuery());
 
