@@ -441,12 +441,30 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function checks() { return Array.prototype.slice.call(lista.querySelectorAll('input[type=checkbox]:not(:disabled)')); }
 
+    // Numeros del ajuste: solo cuentan los bultos que se pueden marcar.
+    function numerosAjuste() {
+        var todos = checks();
+        var marcados = todos.filter(function (c) { return c.checked; }).length;
+        var sinMarcar = todos.filter(function (c) { return !c.checked; });
+        var salen = sinMarcar.filter(function (c) { return c.getAttribute('data-en-este') === '1'; }).length;
+        return {
+            marcados: marcados,
+            total: todos.length,
+            salen: salen,
+            siguen: sinMarcar.length - salen,
+            bloqueados: lista.querySelectorAll('input[type=checkbox]:disabled').length
+        };
+    }
+
     function contar() {
-        var marcados = checks().filter(function (c) { return c.checked; }).length;
-        var total = lista.querySelectorAll('input[type=checkbox]').length;
-        document.getElementById('ajustar-suben').textContent = marcados;
-        document.getElementById('ajustar-total').textContent = total;
-        document.getElementById('ajustar-quedan').textContent = (total - marcados) + (destinoAjuste() ? ' pasan a ' + destinoAjuste() : ' se quedan');
+        var n = numerosAjuste();
+        var destino = destinoAjuste();
+        var texto = n.salen + (destino ? ' pasan a ' + destino : ' vuelven a bodega');
+        if (n.siguen > 0) { texto += ' · ' + n.siguen + ' siguen en bodega'; }
+        if (n.bloqueados > 0) { texto += ' · ' + n.bloqueados + ' en otra orden o no disponibles'; }
+        document.getElementById('ajustar-suben').textContent = n.marcados;
+        document.getElementById('ajustar-total').textContent = n.total;
+        document.getElementById('ajustar-quedan').textContent = texto;
     }
 
     // Delegado: la tabla se reemplaza cuando hay cambios (vivo.js) y los botones son nuevos.
@@ -469,15 +487,21 @@ document.addEventListener('DOMContentLoaded', function () {
             fetch('/salidas/<?= htmlspecialchars($orden->id()) ?>/carga-bultos/' + encodeURIComponent(carga), { headers: { 'Accept': 'application/json' } })
                 .then(function (r) { return r.json(); })
                 .then(function (datos) {
-                    lista.innerHTML = datos.bultos.map(function (b) {
+                    var habilitado = function (b) { return b.disponible && (b.enEsteDo || <?= $sinDo ? 'true' : 'false' ?>); };
+                    var fila = function (b) {
                         var estado = b.enEsteDo ? (b.escaneado ? 'Ya cargado' : <?= json_encode($sinDo ? 'En esta OS' : 'En este DO') ?>) : (b.disponible ? 'En bodega' : b.motivo);
                         return '<label class="flex items-center gap-3 px-3 py-2 border-b border-slate-100 ' + (b.disponible ? 'hover:bg-amber-50 cursor-pointer' : 'opacity-50') + '" data-buscar="' + b.codigo.toLowerCase() + '">'
-                            + '<input type="checkbox" name="lpns[]" value="' + b.id + '" data-escaneado="' + (b.enEsteDo && b.escaneado ? '1' : '0') + '" ' + (b.enEsteDo ? 'checked' : '') + ' ' + (b.disponible && (b.enEsteDo || <?= $sinDo ? 'true' : 'false' ?>) ? '' : 'disabled') + ' class="rounded border-zinc-300 text-amber-500 focus:ring-amber-400">'
+                            + '<input type="checkbox" name="lpns[]" value="' + b.id + '" data-escaneado="' + (b.enEsteDo && b.escaneado ? '1' : '0') + '" data-en-este="' + (b.enEsteDo ? '1' : '0') + '" ' + (b.enEsteDo ? 'checked' : '') + ' ' + (habilitado(b) ? '' : 'disabled') + ' class="rounded border-zinc-300 text-amber-500 focus:ring-amber-400">'
                             + '<span class="font-mono text-sm text-black flex-1">' + b.codigo + '</span>'
                             + '<span class="text-xs text-zinc-500 w-16 text-right">' + (b.numero ? b.numero + '/' + b.total : '') + '</span>'
                             + '<span class="text-xs w-32 text-right ' + (b.escaneado ? 'text-emerald-700' : 'text-zinc-500') + '">' + estado + '</span>'
                             + '</label>';
-                    }).join('');
+                    };
+                    var activos = datos.bultos.filter(habilitado);
+                    var bloqueados = datos.bultos.filter(function (b) { return !habilitado(b); });
+                    lista.innerHTML = activos.map(fila).join('')
+                        + (bloqueados.length ? '<div data-separador class="px-3 py-2 text-xs font-medium text-zinc-600 bg-slate-100 border-b border-slate-200">' + bloqueados.length + ' bulto(s) que no se pueden tocar aqui (en otra orden o no disponibles)</div>' : '')
+                        + bloqueados.map(fila).join('');
                     contar();
                 }, function () {
                     lista.innerHTML = '<p class="text-sm text-red-600 p-3">No se pudo cargar la lista. Intente de nuevo.</p>';
@@ -500,15 +524,19 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('ajustar-buscar').addEventListener('input', function () {
         var texto = this.value.trim().toLowerCase();
         lista.querySelectorAll('label').forEach(function (l) { l.classList.toggle('hidden', texto !== '' && l.getAttribute('data-buscar').indexOf(texto) === -1); });
+        lista.querySelectorAll('[data-separador]').forEach(function (s) { s.classList.toggle('hidden', texto !== ''); });
     });
     modal.querySelector('[data-cerrar-ajuste]').addEventListener('click', function () { modal.classList.add('hidden'); modal.classList.remove('flex'); });
     modal.querySelector('form').addEventListener('submit', function (e) {
-        var marcados = checks().filter(function (c) { return c.checked; }).length;
+        var n = numerosAjuste();
+        var marcados = n.marcados;
         if (marcados === 0) { e.preventDefault(); alert('Deje marcado al menos un bulto. Para sacar toda la carga use "Sacar > Devolver a bodega".'); return; }
-        var total = lista.querySelectorAll('input[type=checkbox]').length;
-        var mensaje = destinoAjuste()
-            ? '¿Guardar? Quedan ' + marcados + ' bultos <?= $enEsteDoc ?> y ' + (total - marcados) + ' pasan a ' + destinoAjuste() + ' con su escaneo.'
-            : '¿Guardar? Van ' + marcados + ' bultos de esta carga <?= $enEsteDoc ?>; los demas quedan en bodega.';
+        var destino = destinoAjuste();
+        var mensaje = '¿Guardar? Quedan ' + marcados + ' bultos <?= $enEsteDoc ?>';
+        if (n.salen > 0) {
+            mensaje += destino ? ' y ' + n.salen + ' pasan a ' + destino + ' con su escaneo' : ' y ' + n.salen + ' vuelven a bodega';
+        }
+        mensaje += '.';
         if (!confirm(mensaje)) { e.preventDefault(); }
     });
 });
